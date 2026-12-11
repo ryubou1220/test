@@ -4,17 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>やめたことリスト</title>
-<meta name="claude:search" content="やめたこと、手放した習慣や用事を記録して、取り戻した時間を1週間168マスのグリッドで見るツール。やめる理由と週あたりの時間を書き、30日後に「困ったか」を振り返って、手放し成功か元に戻すかを決める。朱色の帯に白いマス目が並ぶ、はんこ風のデザイン。ノット・トゥ・ドゥ・リスト、習慣の断捨離、時間の棚卸し。">
+<meta name="claude:search" content="やめたこと、手放した習慣や用事を記録して、取り戻した時間を1週間168マスのグリッドで見るツール。やめる理由と週あたりの時間を書き、30日後に「困ったか」を振り返って、手放し成功か元に戻すかを決める。墨色の帯に白いマス目が並び、朱の判子だけが色を持つモノクロのデザイン。ノット・トゥ・ドゥ・リスト、習慣の断捨離、時間の棚卸し。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;500;700;900&display=swap" rel="stylesheet">
 <style>
 /* VOICE everyday: 静かで少し誇らしい、引き算の記録
    IDEA 判子を押した「やめました」の台帳。1週間＝168マスの時間割に、取り戻した時間が灯る
-   PICTURE 朱色の帯いっぱいの168マス（7日×24時間）、取り戻した分だけ白く埋まる
-   COLOUR 朱 #d9381e が主役、白地、墨 #1d1a19、補助に薄朱、夜は焦げ茶の朱
+   PICTURE 墨の帯いっぱいの168マス（7日×24時間）、取り戻した分だけ白く埋まる
+   COLOUR 墨 #1d1a19 と白のモノクロ、朱 #d9381e は判子だけ、夜は墨の帯をわずかに明るく
    TYPE Zen Kaku Gothic New 900 見出し + 同 400/500 本文
-   LAYOUT 上に朱の帯（題・大きな数字・マス目）、下に記録の台帳と入力。PCは台帳と入力が2列、スマホは縦積み */
-:root{color-scheme:light dark;--bg:light-dark(#ffffff,#160c0a);--ink:light-dark(#1d1a19,#f6ece8);--mute:light-dark(#6d625e,#b9a7a0);--shu:light-dark(#d9381e,#b8301b);--shu2:light-dark(#fbe6e1,#2b1511);--line:light-dark(#eadbd6,#3a2520);--card:light-dark(#ffffff,#1e110e);--ok:light-dark(#1d1a19,#f6ece8)}
+   LAYOUT 上に墨の帯（題・大きな数字・マス目）、下に記録の台帳と入力。PCは台帳と入力が2列、スマホは縦積み */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e0d0c);--ink:light-dark(#1d1a19,#f2efec);--mute:light-dark(#68625e,#a39d98);--band:light-dark(#1d1a19,#24201e);--acc:light-dark(#1d1a19,#f2efec);--shu:light-dark(#d9381e,#e5533a);--shu2:light-dark(#f2f0ee,#1f1c1a);--line:light-dark(#e4e0dd,#35312e);--card:light-dark(#ffffff,#161413)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
@@ -22,7 +22,7 @@ html{scroll-padding-top:24px}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Zen Kaku Gothic New","Hiragino Sans","Noto Sans JP",system-ui,sans-serif;overflow-x:clip}
 .band{padding-block:clamp(24px,4vw,56px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
 .wrap{max-width:1240px;margin:0 auto}
-.top{background:var(--shu);color:#fff}
+.top{background:var(--band);color:#fff}
 .head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:16px 32px}
 h1{font-size:clamp(32px,5vw,48px);line-height:1.05;letter-spacing:-.02em;margin:0;font-weight:900;text-wrap:balance}
 .sub{margin:8px 0 0;opacity:.92;max-width:34em}
@@ -56,7 +56,7 @@ h2{font-size:22px;line-height:1.2;margin:0 0 14px;font-weight:900}
 .item.back{opacity:.72}
 .item.back h3{text-decoration:line-through;text-decoration-color:var(--mute)}
 .bar{grid-column:1/-1;height:6px;border-radius:3px;background:var(--shu2);margin-top:10px;overflow:hidden}
-.bar u{display:block;height:100%;background:var(--shu)}
+.bar u{display:block;height:100%;background:var(--acc)}
 .ask{grid-column:1/-1;margin-top:10px;background:var(--shu2);border-radius:10px;padding:12px 14px}
 .ask p{margin:0 0 8px;font-weight:700}
 .row{display:flex;flex-wrap:wrap;gap:8px}
@@ -65,7 +65,7 @@ h2{font-size:22px;line-height:1.2;margin:0 0 14px;font-weight:900}
 .lnk:hover{color:var(--ink);background:var(--shu2)}
 .btn{min-height:44px;border-radius:10px;border:1px solid var(--ink);background:var(--ink);color:var(--bg);font:inherit;font-weight:700;padding:0 18px;cursor:pointer}
 .btn.ghost{background:transparent;color:var(--ink)}
-.btn.shu{background:var(--shu);border-color:var(--shu);color:#fff}
+.btn.shu{background:var(--acc);border-color:var(--acc);color:var(--bg)}
 button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--shu);outline-offset:2px}
 .panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:20px}
 label{display:block;font-size:14px;font-weight:500;margin:12px 0 4px}
@@ -79,8 +79,8 @@ textarea{min-height:64px;resize:vertical}
 .trade b{font-size:28px;font-weight:900;display:block;line-height:1.2;margin-top:12px}
 .trade p{margin:4px 0 0;font-size:14px;color:var(--mute)}
 .meter{height:14px;border-radius:7px;background:var(--shu2);margin-top:10px;overflow:hidden;display:flex}
-.meter u{background:var(--shu);text-decoration:none}
-.meter s{background:var(--ink);text-decoration:none}
+.meter u{background:var(--acc);text-decoration:none}
+.meter s{background:repeating-linear-gradient(45deg,var(--mute) 0 4px,transparent 4px 8px);text-decoration:none}
 .empty{border:2px dashed var(--line);border-radius:14px;padding:28px;text-align:center;color:var(--mute)}
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);border-radius:12px;padding:8px 8px 8px 16px;display:flex;align-items:center;gap:10px;font-size:14px;z-index:9;max-width:calc(100% - 32px)}
 .toast button{background:none;border:0;color:var(--bg);font:inherit;font-weight:700;text-decoration:underline;min-height:40px;padding:0 10px;cursor:pointer}
