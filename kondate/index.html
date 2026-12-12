@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>冷蔵庫から今夜の献立</title>
+<meta name="claude:search" content="冷蔵庫の中を写真に撮ると、AIが写っている食材を見分け、今ある食材と基本の調味料だけで作れる献立を3つ提案するツール。見つけた食材はタップで直せて、献立ごとに買い足しが要らないかをページが確かめて表示する。卵黄色の帯に食材のチップと献立カードが並ぶ、台所向けのやわらかいデザイン。献立アプリ、冷蔵庫レシピ、余り物レシピ。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700;900&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday: 台所で片手で使える、やさしく頼もしい道具
+   IDEA 冷蔵庫に貼る献立メモ。撮る→確かめる→作る、の3枚
+   PICTURE 写真と食材のチップ、その横に献立カード。カードには「買い足しゼロ」の確認印
+   COLOUR 白地、卵黄 #ffc93c の帯、トマト #d9452b は要注意、葉 #3d7a3a は確認済み、墨 #1f1b16
+   TYPE Zen Maru Gothic 900 見出し + 500/700 本文
+   LAYOUT 上に卵黄の帯（困りごと→そこで）。下はPCで左に写真と食材、右に献立。スマホは縦に 撮る→確かめる→献立 */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#15130f);--ink:light-dark(#1f1b16,#f5efe4);--mute:light-dark(#6b6358,#b3a998);--yolk:light-dark(#ffc93c,#3a2f10);--yolk2:light-dark(#fff4d4,#221d10);--tom:light-dark(#d9452b,#ff7a5c);--leaf:light-dark(#3d7a3a,#8cc983);--leaf2:light-dark(#e6f2e3,#18261a);--line:light-dark(#e8e1d5,#36302a);--card:light-dark(#ffffff,#1c1914)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Zen Maru Gothic","Hiragino Maru Gothic ProN","Hiragino Sans",system-ui,sans-serif;font-weight:500;overflow-x:clip}
+.band{padding-block:clamp(24px,4vw,48px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+.top{background:var(--yolk)}
+h1{font-size:clamp(30px,4.6vw,46px);line-height:1.1;letter-spacing:-.02em;margin:0;font-weight:900;text-wrap:balance}
+.pains{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:18px 0 0;padding:0;list-style:none}
+.pains li{background:color-mix(in srgb,var(--bg) 70%,transparent);border-radius:14px;padding:12px 16px;font-size:15px}
+.pains b{display:block;font-size:16px}
+.so{margin:18px 0 0;font-size:18px;font-weight:700;max-width:46em}
+.so span{background:var(--ink);color:var(--bg);border-radius:8px;padding:2px 10px;margin-right:8px;font-size:15px}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:clamp(20px,3.5vw,48px);align-items:start}
+.step{display:flex;align-items:baseline;gap:10px;margin:0 0 12px}
+.step i{font-style:normal;flex:none;width:30px;height:30px;border-radius:50%;background:var(--ink);color:var(--bg);display:grid;place-items:center;font-weight:900;font-size:15px;transform:translateY(4px)}
+h2{font-size:22px;line-height:1.25;margin:0;font-weight:900}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px;margin-bottom:18px}
+.shot{display:grid;place-items:center;text-align:center;border:2px dashed var(--line);border-radius:14px;min-height:180px;padding:18px;cursor:pointer;position:relative;overflow:hidden;background:var(--yolk2)}
+.shot.drag{border-color:var(--ink)}
+.shot b{font-size:20px;display:block}
+.shot small{color:var(--mute);font-size:14px}
+.thumbs{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.thumbs figure{margin:0;position:relative;width:96px;height:96px;border-radius:12px;overflow:hidden;border:1px solid var(--line)}
+.thumbs img{width:100%;height:100%;object-fit:cover;display:block}
+.thumbs button{position:absolute;top:4px;right:4px;width:28px;height:28px;border-radius:50%;border:0;background:rgba(0,0,0,.65);color:#fff;font:inherit;font-size:16px;line-height:1;cursor:pointer}
+.btn{min-height:48px;border-radius:12px;border:2px solid var(--ink);background:var(--ink);color:var(--bg);font:inherit;font-weight:700;font-size:16px;padding:0 20px;cursor:pointer}
+.btn:disabled{opacity:.45;cursor:default}
+.btn.ghost{background:transparent;color:var(--ink)}
+.btn.wide{width:100%;margin-top:12px}
+button:focus-visible,input:focus-visible,select:focus-visible,.shot:focus-within{outline:3px solid var(--tom);outline-offset:2px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 0}
+.chip{display:inline-flex;align-items:center;gap:6px;min-height:40px;border-radius:999px;background:var(--leaf2);border:1px solid color-mix(in srgb,var(--leaf) 35%,transparent);padding:0 6px 0 14px;font-size:15px}
+.chip small{color:var(--mute);font-size:13px}
+.chip.unsure{background:var(--yolk2);border-style:dashed;border-color:var(--mute)}
+.chip button{width:30px;height:30px;border-radius:50%;border:0;background:transparent;color:var(--mute);font:inherit;font-size:18px;cursor:pointer}
+.chip button:hover{background:color-mix(in srgb,var(--ink) 10%,transparent);color:var(--ink)}
+.add{display:flex;gap:8px;margin-top:12px}
+input,select{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid color-mix(in srgb,var(--ink) 30%,transparent);border-radius:12px;min-height:44px;padding:8px 12px}
+.add input{flex:1}
+.hint{color:var(--mute);font-size:14px;margin:10px 0 0}
+details.season{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}
+details.season summary{cursor:pointer;min-height:40px;display:flex;align-items:center;font-weight:700}
+.seas{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.seas label{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:0 12px;min-height:38px;font-size:14px;cursor:pointer}
+.seas input{width:18px;height:18px;min-height:0;margin:0;accent-color:var(--leaf)}
+.opts{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin-top:14px}
+.opts label{display:grid;gap:4px;font-size:14px;font-weight:700}
+.status{display:flex;align-items:center;gap:10px;margin-top:12px;color:var(--mute);font-size:15px}
+.dot{width:12px;height:12px;border-radius:50%;background:var(--yolk);animation:pulse 1s ease-in-out infinite alternate;flex:none}
+@keyframes pulse{to{transform:scale(1.6);opacity:.4}}
+@media(prefers-reduced-motion:reduce){.dot{animation:none}}
+.err{background:color-mix(in srgb,var(--tom) 12%,var(--bg));border-radius:12px;padding:10px 14px;margin-top:12px;font-size:15px}
+.ex{display:inline-block;background:var(--yolk2);border-radius:8px;padding:4px 10px;font-size:13px;color:var(--mute);margin-bottom:12px}
+.menus{display:grid;gap:14px}
+.menu{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px 20px}
+.mhead{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:8px 16px}
+.menu h3{margin:0;font-size:24px;line-height:1.25;font-weight:900}
+.mins{white-space:nowrap;font-weight:700;color:var(--mute)}
+.badge{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:4px 12px;font-size:14px;font-weight:700;margin-top:8px}
+.badge.ok{background:var(--leaf2);color:var(--leaf)}
+.badge.ng{background:color-mix(in srgb,var(--tom) 14%,var(--bg));color:var(--tom)}
+.point{margin:8px 0 0;color:var(--mute);font-size:15px}
+.uses{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.uses span{font-size:14px;border-radius:999px;padding:2px 10px;background:var(--leaf2)}
+.uses span.s{background:transparent;border:1px solid var(--line);color:var(--mute)}
+.uses span.x{background:color-mix(in srgb,var(--tom) 14%,var(--bg));color:var(--tom)}
+.menu details{margin-top:10px}
+.menu summary{cursor:pointer;font-weight:700;min-height:40px;display:flex;align-items:center}
+.menu ol{margin:4px 0 0;padding-left:1.4em}
+.menu li{margin:4px 0}
+.again{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+footer{color:var(--mute);font-size:13px;border-top:1px solid var(--line)}
+@media(max-width:860px){.cols{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:640px){.pains{grid-template-columns:minmax(0,1fr)}.pains li{padding:10px 14px}.opts{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<header class="top band">
+ <div class="wrap">
+  <h1>冷蔵庫の写真1枚で、今夜の献立</h1>
+  <ul class="pains">
+   <li><b>何を作るか決まらない</b>冷蔵庫を開けたまま、毎晩10分悩む。</li>
+   <li><b>調べたレシピの材料が足りない</b>結局、買い物に行くことになる。</li>
+   <li><b>食材を使い切れない</b>気づくと野菜が奥でしなびている。</li>
+  </ul>
+  <p class="so"><span>そこで</span>冷蔵庫の中を撮るだけで、今ある食材だけで作れる献立を3つ出します。買い足しが要らないかは、ページが1品ずつ確かめます。</p>
+ </div>
+</header>
+
+<main class="band">
+ <div class="wrap cols">
+  <section>
+   <div class="panel">
+    <div class="step"><i>1</i><h2>冷蔵庫を撮る</h2></div>
+    <label class="shot" id="drop" for="file">
+     <span><b>ここを押して撮影</b><small>または写真を選ぶ・ドロップする。野菜室や扉側も撮ると精度が上がります（最大<span id="maxN">4</span>枚）</small></span>
+    </label>
+    <input id="file" type="file" accept="image/*" capture="environment" multiple hidden>
+    <div class="thumbs" id="thumbs"></div>
+    <button class="btn wide" id="scan" type="button" disabled>写真から食材を探す</button>
+    <div class="status" id="scanSt" hidden><span class="dot"></span><span id="scanTx">写真を見ています…</span></div>
+    <div class="err" id="scanErr" hidden></div>
+   </div>
+
+   <div class="panel">
+    <div class="step"><i>2</i><h2>食材を確かめる</h2></div>
+    <p class="hint" id="ingHint">ちがう物は × で消し、写っていない物は下に足してください。点線の食材は、AIが自信のないものです。</p>
+    <div class="chips" id="chips"></div>
+    <form class="add" id="addF"><input id="addIn" maxlength="30" placeholder="食材を足す（例：ベーコン）" aria-label="食材を足す"><button class="btn ghost" type="submit">足す</button></form>
+    <details class="season" id="seasD">
+     <summary>家にある調味料（<span id="seasN">0</span>種類）</summary>
+     <div class="seas" id="seas"></div>
+    </details>
+    <div class="opts">
+     <label for="ppl">何人分<select id="ppl"><option>1</option><option selected>2</option><option>3</option><option>4</option><option>5</option></select></label>
+     <label for="time">かけられる時間<select id="time"><option value="15">15分以内</option><option value="30" selected>30分以内</option><option value="60">1時間以内</option></select></label>
+    </div>
+    <button class="btn wide" id="go" type="button">この食材で献立を出す</button>
+   </div>
+  </section>
+
+  <section aria-live="polite">
+   <div class="step"><i>3</i><h2>今夜の献立</h2></div>
+   <div class="ex" id="exNote">例：卵・キャベツ・豚こま肉などがある冷蔵庫の場合。写真を撮ると、あなたの冷蔵庫の献立に変わります。</div>
+   <div class="status" id="goSt" hidden><span class="dot"></span><span id="goTx">献立を考えています…</span></div>
+   <div class="err" id="goErr" hidden></div>
+   <div class="menus" id="menus"></div>
+   <div class="again" id="again" hidden><button class="btn ghost" type="button" id="more">ほかの献立を出す</button></div>
+  </section>
+ </div>
+</main>
+<footer class="band"><div class="wrap">写真の食材はAIが見分けるので、まちがうことがあります。出す前に2で必ず確かめてください。アレルギーや傷み具合は、ご自身で確認してください。写真は献立づくりのためにClaudeに送られ、このページには保存されません。</div></footer>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const norm=s=>String(s||'').replace(/[\s　]/g,'').toLowerCase();
+const SEAS=['しょうゆ','みそ','塩','こしょう','砂糖','サラダ油','ごま油','酢','みりん','酒','だしの素','コンソメ','鶏がらスープの素','ケチャップ','マヨネーズ','ソース','片栗粉','小麦粉','バター','にんにくチューブ','しょうがチューブ'];
+const DEF_OFF=['バター','にんにくチューブ','しょうがチューブ','鶏がらスープの素','ソース'];
+let ings=[
+ {name:'卵',amount:'4個くらい',sure:true},{name:'キャベツ',amount:'半玉',sure:true},{name:'豚こま肉',amount:'1パック',sure:true},
+ {name:'玉ねぎ',amount:'2個',sure:true},{name:'にんじん',amount:'1本',sure:true},{name:'豆腐',amount:'1丁',sure:true},{name:'長ねぎ',amount:'1本',sure:false}];
+const EX_MENUS=[
+ {name:'豚こまとキャベツのみそ炒め',minutes:15,uses:['豚こま肉','キャベツ','玉ねぎ'],seasonings:['みそ','砂糖','しょうゆ','サラダ油'],point:'キャベツを半玉ちょうど使い切れます。',steps:['キャベツはざく切り、玉ねぎは薄切りにする。','みそ大さじ1.5、砂糖小さじ2、しょうゆ小さじ1を混ぜておく。','フライパンに油を熱し、豚こま肉を炒める。','色が変わったら野菜を入れ、しんなりするまで炒める。','合わせ調味料を回し入れ、全体にからめる。']},
+ {name:'肉豆腐',minutes:20,uses:['豆腐','豚こま肉','長ねぎ','玉ねぎ'],seasonings:['しょうゆ','砂糖','みりん','酒'],point:'鍋ひとつ。翌日は味がしみてさらにおいしい。',steps:['豆腐は8等分、長ねぎは斜め切り、玉ねぎはくし切りにする。','鍋に水150ml、しょうゆ・みりん・酒各大さじ2、砂糖大さじ1を煮立てる。','豚こま肉と玉ねぎを入れ、アクを取る。','豆腐と長ねぎを加え、ふたをして弱火で10分煮る。']},
+ {name:'にんじんしりしり',minutes:10,uses:['にんじん','卵'],seasonings:['しょうゆ','だしの素','サラダ油'],point:'もう一品ほしいときの副菜に。',steps:['にんじんは細切り（スライサーが早い）にする。','油を熱し、にんじんをしんなりするまで炒める。','だしの素小さじ1/2としょうゆ少々で味をつける。','溶き卵を回し入れ、さっと混ぜて火を止める。']}];
+let menus=EX_MENUS,isExample=true,photos=[],limits=null,sample=null,ctl=null;
+let seasOn=new Set(SEAS.filter(s=>!DEF_OFF.includes(s)));
+try{const v=JSON.parse(localStorage.getItem('kondate.seas')||'null');if(Array.isArray(v))seasOn=new Set(v.filter(x=>SEAS.includes(x)))}catch(e){}
+try{const p=localStorage.getItem('kondate.ppl');if(p)$('#ppl').value=p;const t=localStorage.getItem('kondate.time');if(t)$('#time').value=t}catch(e){}
+const remember=()=>{try{localStorage.setItem('kondate.seas',JSON.stringify([...seasOn]));localStorage.setItem('kondate.ppl',$('#ppl').value);localStorage.setItem('kondate.time',$('#time').value)}catch(e){}};
+
+function renderChips(){
+ $('#chips').innerHTML=ings.length?ings.map((g,i)=>'<span class="chip'+(g.sure===false?' unsure':'')+'">'+esc(g.name)+(g.amount?' <small>'+esc(g.amount)+'</small>':'')+'<button type="button" data-i="'+i+'" aria-label="'+esc(g.name)+'を消す">×</button></span>').join(''):'<span class="hint">まだ食材がありません。写真を撮るか、下に足してください。</span>';
+ $('#go').disabled=!ings.length;
+}
+function renderSeas(){
+ $('#seas').innerHTML=SEAS.map((s,i)=>'<label><input type="checkbox" data-s="'+i+'"'+(seasOn.has(s)?' checked':'')+'>'+esc(s)+'</label>').join('');
+ $('#seasN').textContent=seasOn.size;
+}
+function check(m){
+ const have=new Set(ings.map(g=>norm(g.name)));const sh=new Set([...seasOn].map(norm));
+ const missI=(m.uses||[]).filter(u=>!have.has(norm(u)));
+ const missS=(m.seasonings||[]).filter(u=>!sh.has(norm(u)));
+ return {missI,missS,ok:!missI.length&&!missS.length};
+}
+function renderMenus(){
+ $('#exNote').hidden=!isExample;
+ $('#menus').innerHTML=menus.map((m,k)=>{
+  const c=check(m);const mi=new Set(c.missI.map(norm)),ms=new Set(c.missS.map(norm));
+  const badge=c.ok?'<span class="badge ok">✓ 買い足しゼロ（ページで確認済み）</span>':'<span class="badge ng">要確認：'+esc([...c.missI,...c.missS].join('、'))+' が必要</span>';
+  const uses=(m.uses||[]).map(u=>'<span class="'+(mi.has(norm(u))?'x':'')+'">'+esc(u)+'</span>').join('')+(m.seasonings||[]).map(u=>'<span class="s'+(ms.has(norm(u))?' x':'')+'">'+esc(u)+'</span>').join('');
+  const steps=(m.steps||[]).map(s=>'<li>'+esc(s)+'</li>').join('');
+  return '<article class="menu"><div class="mhead"><h3>'+esc(m.name)+'</h3><span class="mins">約'+esc(Math.round(+m.minutes||0))+'分</span></div>'+badge+(m.point?'<p class="point">'+esc(m.point)+'</p>':'')+'<div class="uses">'+uses+'</div>'+(steps?'<details'+(k===0?' open':'')+'><summary>作り方</summary><ol>'+steps+'</ol></details>':'')+'</article>';
+ }).join('');
+ $('#again').hidden=isExample||!menus.length;
+}
+function renderThumbs(){
+ $('#thumbs').innerHTML=photos.map((p,i)=>'<figure><img src="'+p.url+'" alt="冷蔵庫の写真 '+(i+1)+'"><button type="button" data-p="'+i+'" aria-label="写真'+(i+1)+'を外す">×</button></figure>').join('');
+ $('#scan').disabled=!photos.length||!sample;
+}
+
+const ERR={not_granted:'Claudeの利用が許可されませんでした。',sampling_disabled:'このアカウントではClaudeを使えません。',rate_limited:'混み合っています。少し待ってからもう一度押してください。',session_expired:'もう一度サインインしてください。',image_rejected:'この写真は読み込めませんでした。別の写真で試してください。',images_unavailable:'この画面では写真を送れません。食材を手で足してください。',refused:'この内容には答えられませんでした。',invalid_json:'うまく読み取れませんでした。もう一度押してください。',empty_completion:'答えが空でした。もう一度押してください。'};
+const errMsg=e=>ERR[e&&e.code]||'うまくいきませんでした。もう一度押してください。';
+function timer(el,base){const t0=Date.now();el.textContent=base;return setInterval(()=>{el.textContent=base+'（'+Math.round((Date.now()-t0)/1000)+'秒）'},1000)}
+
+async function toJpeg(f){
+ const ok=limits&&limits.images&&limits.images.mediaTypes.includes(f.type)&&f.size<=limits.images.maxInputBytes;
+ if(ok)return f;
+ const bmp=await createImageBitmap(f);const sc=Math.min(1,1600/Math.max(bmp.width,bmp.height));
+ const cv=document.createElement('canvas');cv.width=Math.round(bmp.width*sc);cv.height=Math.round(bmp.height*sc);
+ cv.getContext('2d').drawImage(bmp,0,0,cv.width,cv.height);
+ return await new Promise((r,j)=>cv.toBlob(b=>b?r(b):j(new Error('x')),'image/jpeg',.85));
+}
+async function addFiles(list){
+ const max=(limits&&limits.images&&limits.images.maxCount)||4;
+ for(const f of [...list]){
+  if(photos.length>=max)break;
+  if(!/^image\//.test(f.type)&&!/\.(heic|heif|jpe?g|png|webp|gif)$/i.test(f.name))continue;
+  try{const b=await toJpeg(f);photos.push({blob:b,url:URL.createObjectURL(b)})}catch(e){$('#scanErr').hidden=false;$('#scanErr').textContent='読み込めない写真がありました。JPEGかPNGで試してください。'}
+ }
+ renderThumbs();
+}
+
+async function scan(){
+ if(!sample||!photos.length)return;
+ $('#scanErr').hidden=true;$('#scan').disabled=true;$('#scanSt').hidden=false;const t=timer($('#scanTx'),'写真を見ています…');
+ const prompt='これは家庭の冷蔵庫の中（または台所の食材）を撮った写真です。料理に使える食材を日本語で挙げてください。\n'+
+  '- 写真から実際に見える物だけ。中身の見えない容器、飲み物、調味料（しょうゆ・ケチャップ・ドレッシング等）は除く。\n'+
+  '- 名前は家庭でふつうに呼ぶ短い名前（例：豚こま肉、キャベツ、卵）。同じ物は1つにまとめる。\n'+
+  '- amount は見た目の大まかな量（例：半玉、4個くらい、1パック）。わからなければ空文字。\n'+
+  '- sure は、はっきり見えて確実なら true、推測を含むなら false。\n'+
+  '返答はJSON配列のみ：[{"name":"キャベツ","amount":"半玉","sure":true}]';
+ try{
+  const r=await sample.json(prompt,{images:photos.map(p=>p.blob)});
+  const list=(Array.isArray(r)?r:[]).filter(x=>x&&x.name).map(x=>({name:String(x.name).slice(0,30),amount:String(x.amount||'').slice(0,20),sure:x.sure!==false}));
+  if(!list.length){$('#scanErr').hidden=false;$('#scanErr').textContent='食材が見つかりませんでした。明るい場所で、扉を大きく開けて撮ってみてください。'}
+  else{ings=list;renderChips();$('#chips').scrollIntoView({behavior:'smooth',block:'center'})}
+ }catch(e){$('#scanErr').hidden=false;$('#scanErr').textContent=errMsg(e);if(e&&['not_granted','sampling_disabled','images_unavailable'].includes(e.code))$('#scan').hidden=true}
+ finally{clearInterval(t);$('#scanSt').hidden=true;$('#scan').disabled=!photos.length}
+}
+
+async function propose(avoid){
+ if(!sample){$('#goErr').hidden=false;$('#goErr').textContent='この画面ではAIを呼び出せません。claude.ai で開いてください。';return}
+ if(!ings.length)return;
+ remember();ctl&&ctl.abort();ctl=new AbortController();
+ $('#goErr').hidden=true;$('#go').disabled=true;$('#more').disabled=true;$('#goSt').hidden=false;const t=timer($('#goTx'),'献立を考えています…');
+ const ingList=ings.map(g=>g.name+(g.amount?'（'+g.amount+'）':'')).join('\n');
+ const prompt='家庭の夕食の献立を3つ提案してください。\n\n'+
+  '【冷蔵庫にある食材】\n'+ingList+'\n\n【家にある調味料】\n'+[...seasOn].join('、')+'\n\n'+
+  '【条件】\n- '+$('#ppl').value+'人分。1品あたり調理時間 '+$('#time').value+'分以内。\n'+
+  '- 上の食材と調味料「だけ」で作れること。水は使ってよい。それ以外は一切使わない（買い足しゼロ）。\n'+
+  '- 3つのうち2つは主菜、1つは副菜か汁物。食材の量を超えない。傷みやすい野菜や肉を優先して使う。\n'+
+  '- uses と seasonings には、上のリストの名前を一字一句そのまま書く（量は書かない）。\n'+
+  (avoid&&avoid.length?'- 次の料理は出さない：'+avoid.join('、')+'\n':'')+
+  '- steps は家庭向けに短く4〜6手順。分量（大さじ等）を入れる。point は一言の魅力。\n\n'+
+  '返答はJSONのみ：{"recipes":[{"name":"料理名","minutes":15,"uses":["キャベツ"],"seasonings":["しょうゆ"],"steps":["…"],"point":"…"}]}';
+ try{
+  const o={signal:ctl.signal};if(avoid)o.cache=false;const r=await sample.json(prompt,o);
+  const rs=(r&&Array.isArray(r.recipes)?r.recipes:[]).filter(x=>x&&x.name).slice(0,3).map(x=>({name:String(x.name),minutes:+x.minutes||0,uses:(x.uses||[]).map(String),seasonings:(x.seasonings||[]).map(String),steps:(x.steps||[]).map(String),point:String(x.point||'')}));
+  if(!rs.length)throw {code:'invalid_json'};
+  menus=rs;isExample=false;renderMenus();
+  if(matchMedia('(max-width:860px)').matches)$('#menus').scrollIntoView({behavior:'smooth',block:'start'});
+ }catch(e){if(!e||e.code!=='cancelled'){$('#goErr').hidden=false;$('#goErr').textContent=errMsg(e)}}
+ finally{clearInterval(t);$('#goSt').hidden=true;$('#go').disabled=!ings.length;$('#more').disabled=false}
+}
+
+$('#file').addEventListener('change',e=>{addFiles(e.target.files);e.target.value=''});
+const dz=$('#drop');
+dz.addEventListener('dragover',e=>{e.preventDefault();dz.classList.add('drag')});
+dz.addEventListener('dragleave',()=>dz.classList.remove('drag'));
+dz.addEventListener('drop',e=>{e.preventDefault();dz.classList.remove('drag');addFiles(e.dataTransfer.files)});
+$('#thumbs').addEventListener('click',e=>{const b=e.target.closest('[data-p]');if(!b)return;const p=photos.splice(+b.dataset.p,1)[0];if(p)URL.revokeObjectURL(p.url);renderThumbs()});
+$('#scan').addEventListener('click',scan);
+$('#chips').addEventListener('click',e=>{const b=e.target.closest('[data-i]');if(!b)return;ings.splice(+b.dataset.i,1);renderChips();renderMenus()});
+$('#addF').addEventListener('submit',e=>{e.preventDefault();const v=$('#addIn').value.trim();if(!v)return;if(!ings.some(g=>norm(g.name)===norm(v)))ings.push({name:v,amount:'',sure:true});$('#addIn').value='';renderChips();renderMenus()});
+$('#seas').addEventListener('change',e=>{const i=e.target.dataset.s;if(i==null)return;const s=SEAS[+i];e.target.checked?seasOn.add(s):seasOn.delete(s);$('#seasN').textContent=seasOn.size;remember();renderMenus()});
+$('#ppl').addEventListener('change',remember);$('#time').addEventListener('change',remember);
+$('#go').addEventListener('click',()=>propose(null));
+$('#more').addEventListener('click',()=>propose(menus.map(m=>m.name)));
+
+renderChips();renderSeas();renderMenus();renderThumbs();
+
+(async()=>{
+ try{
+  const cl=window.claude;if(!cl||!cl.use)throw 0;
+  sample=await cl.use('sample');if(!sample)throw 0;
+  limits=await sample.limits().catch(()=>null);
+  if(limits&&limits.images){$('#maxN').textContent=limits.images.maxCount}
+  else{$('#drop').hidden=true;$('#scan').hidden=true;$('#thumbs').hidden=true;$('#scanErr').hidden=false;$('#scanErr').textContent='この画面では写真を送れません。2で食材を手で足すと、献立は出せます。'}
+  renderThumbs();
+ }catch(e){
+  $('#scanErr').hidden=false;$('#scanErr').textContent='AIを呼び出せない画面で開いています。claude.ai で開くと、写真から献立を出せます。';
+  $('#scan').disabled=true;
+ }
+})();
+}
+</script>
+</body>
+</html>
