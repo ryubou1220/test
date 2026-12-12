@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>やめたことリスト</title>
-<meta name="claude:search" content="やめたこと、手放した習慣や用事を記録して、取り戻した時間を1週間168マスのグリッドで見るツール。やめる理由と週あたりの時間を書き、30日後に「困ったか」を振り返って、手放し成功か元に戻すかを決める。墨色の帯に白いマス目が並び、朱の判子だけが色を持つモノクロのデザイン。ノット・トゥ・ドゥ・リスト、習慣の断捨離、時間の棚卸し。">
+<meta name="claude:search" content="やることが増え続ける問題を示し、その解決として、やめたこと、手放した習慣や用事を記録して、取り戻した時間を1週間168マスのグリッドで見るツール。やめる理由と週あたりの時間を書き、30日後に「困ったか」を振り返って、手放し成功か元に戻すかを決める。墨色の帯に白いマス目が並び、朱の判子だけが色を持つモノクロのデザイン。ノット・トゥ・ドゥ・リスト、習慣の断捨離、時間の棚卸し。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;500;700;900&display=swap" rel="stylesheet">
 <style>
@@ -86,6 +86,24 @@ textarea{min-height:64px;resize:vertical}
 .toast button{background:none;border:0;color:var(--bg);font:inherit;font-weight:700;text-decoration:underline;min-height:40px;padding:0 10px;cursor:pointer}
 .save{font-size:13px;color:var(--mute);margin-top:8px}
 footer{border-top:1px solid var(--line);color:var(--mute);font-size:13px}
+.intro{border-bottom:1px solid var(--line)}
+.intro h1{font-size:clamp(30px,4.6vw,46px);color:var(--ink)}
+.lead{font-size:17px;margin:12px 0 0;max-width:40em;color:var(--mute)}
+.probs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:clamp(20px,3vw,32px) 0 0}
+.prob{background:var(--shu2);border-radius:14px;padding:16px 18px}
+.prob b{display:block;font-size:18px;line-height:1.35;margin-bottom:6px}
+.prob p{margin:0;font-size:15px;color:var(--mute)}
+.so{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 20px;align-items:start;margin-top:clamp(20px,3vw,32px);padding-top:clamp(20px,3vw,28px);border-top:2px solid var(--ink)}
+.so>strong{font-size:22px;font-weight:900;white-space:nowrap}
+.so h2{margin:0 0 6px}
+.so p{margin:0;max-width:44em}
+.steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:16px}
+.step{border:1px solid var(--line);border-radius:14px;padding:14px 16px;font-size:15px}
+.step b{display:block;font-size:16px;margin-bottom:4px}
+.go{display:inline-flex;align-items:center;margin-top:18px;min-height:44px;padding:0 18px;border-radius:10px;background:var(--acc);color:var(--bg);font-weight:700;text-decoration:none}
+.go:focus-visible{outline:3px solid var(--shu);outline-offset:2px}
+.ttl{font-size:clamp(28px,4vw,40px);line-height:1.05;letter-spacing:-.02em;margin:0;font-weight:900}
+@media(max-width:700px){.probs,.steps{grid-template-columns:minmax(0,1fr)}.so{grid-template-columns:minmax(0,1fr)}}
 @keyframes pop{from{transform:rotate(-12deg) scale(1.6);opacity:0}}
 .stamp.new{animation:pop .35s ease-out}
 @media(prefers-reduced-motion:reduce){.stamp.new{animation:none}}
@@ -94,11 +112,35 @@ footer{border-top:1px solid var(--line);color:var(--mute);font-size:13px}
 </style>
 </head>
 <body>
-<header class="top band">
+<section class="intro band">
+ <div class="wrap">
+  <h1>やることが、増える一方になっていませんか？</h1>
+  <p class="lead">ToDoリストも手帳も、「やること」を足すための道具ばかりです。でも本当に足りないのは、やることを減らす仕組みかもしれません。</p>
+  <div class="probs">
+   <div class="prob"><b>やめても、効果が見えない</b><p>SNSを見るのをやめても、何分浮いたかは誰も教えてくれません。だから続かない。</p></div>
+   <div class="prob"><b>やめたことを、すぐ忘れる</b><p>いつの間にか元に戻っている。やめたこと自体が記録に残らないからです。</p></div>
+   <div class="prob"><b>やめるのが、後ろめたい</b><p>「サボった」と感じてしまい、本当は要らない習慣や用事を手放せません。</p></div>
+  </div>
+  <div class="so">
+   <strong>そこで</strong>
+   <div>
+    <h2>やめたことを記録して、浮いた時間を目に見えるようにする</h2>
+    <p>やめたことを「成果」として残せれば、手放すことに前向きになれます。新しく何かを始めるときも、その時間がどこから来るのかが分かります。</p>
+    <div class="steps">
+     <div class="step"><b>書く</b>やめたことと、1日に何分浮くかを書きます。</div>
+     <div class="step"><b>見る</b>浮いた時間が、1週間のマス目に白く貯まっていきます。</div>
+     <div class="step"><b>振り返る</b>30日後に「困った？」と聞きます。困らなければ手放し成功、困ったら戻してOK。</div>
+    </div>
+    <a class="go" href="#tool">使ってみる</a>
+   </div>
+  </div>
+ </div>
+</section>
+<header class="top band" id="tool">
  <div class="wrap">
   <div class="head">
    <div>
-    <h1>やめたことリスト</h1>
+    <div class="ttl">やめたことリスト</div>
     <p class="sub">やることを増やす前に、やめたことを数える。手放して浮いた時間を、1週間168マスで見ます。</p>
    </div>
    <div class="big">
