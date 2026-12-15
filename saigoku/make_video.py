@@ -88,29 +88,23 @@ def paste(base, im, x, y, alpha=1.0):
 
 
 # ---------------------------------------------------------------- characters
+def load_cut(name):
+    """透過画像を読み込み、ほぼ透明なゴミを消して余白を詰める"""
+    im = Image.open(os.path.join(A, name)).convert("RGBA")
+    al = im.getchannel("A").point(lambda v: 0 if v < 12 else v)
+    im.putalpha(al)
+    return im.crop(al.point(lambda v: 255 if v > 40 else 0).getbbox())
+
+
 @lru_cache(maxsize=None)
 def nobu_img(h=380):
-    im = Image.open(os.path.join(A, "cut_nobu_raw.png")).convert("RGBA")
-    # 腰から下（ネコ・ケーキ・クリームくん）を取り除き、裾をふんわり消す
-    im = im.crop((0, 0, im.width, 470))
-    a = np.array(im.getchannel("A")).astype(np.float32)
-    hh, ww = a.shape
-    a[350:, 200:] = 0  # 右下のクリームくん
-    a[400:, :45] = 0  # 左下のネコ
-    fade = np.clip((hh - np.arange(hh)) / 70.0, 0, 1)[:, None]
-    a *= fade
-    im.putalpha(Image.fromarray(a.astype(np.uint8)))
-    im = im.crop(im.getbbox())
+    im = load_cut("cut_nobu_full.png")
     return im.resize((int(im.width * h / im.height), h), Image.LANCZOS)
 
 
 @lru_cache(maxsize=None)
 def cream_img(h=300):
-    im = Image.open(os.path.join(A, "cut_cream_raw.png")).convert("RGBA")
-    a = np.array(im.getchannel("A"))
-    a[a < 40] = 0
-    im.putalpha(Image.fromarray(a))
-    im = im.crop(im.getbbox())
+    im = load_cut("cut_cream_full.png")
     return im.resize((int(im.width * h / im.height), h), Image.LANCZOS)
 
 
@@ -122,8 +116,8 @@ def shadow(w):
 
 def draw_duo(base, cx, ground, t, walk_in=1.0, scale=1.0, hop=0.0):
     """nobu と クリームくんを並べて描く。t は秒。walk_in<1 の間は歩いて入ってくる"""
-    n = nobu_img(int(380 * scale))
-    c = cream_img(int(300 * scale))
+    n = nobu_img(int(470 * scale))
+    c = cream_img(int(330 * scale))
     walking = walk_in < 1
     off = (1 - ease_out(walk_in)) * 700
     bob_n = abs(math.sin(t * 9)) * 16 * scale if walking else math.sin(t * 2.2) * 3 * scale
@@ -473,8 +467,8 @@ def scene_intro(t, dur):
     base = intro_bg().copy()
     d = ImageDraw.Draw(base)
     text_c(d, (W / 2, 120), "きょうの なかまたち", font(F_MARU_B, 64), (150, 70, 40))
-    n = nobu_img(620)
-    c = cream_img(520)
+    n = nobu_img(700)
+    c = cream_img(560)
     pn = ease_back((t - 0.3) / 0.7)
     pc = ease_back((t - 1.1) / 0.7)
     gy = 930
@@ -496,9 +490,9 @@ def scene_intro(t, dur):
         text_c(ld, (1400, 995), "クリームくん", font(F_MARU_B, 54), (255, 255, 255, int(255 * ac)))
     base.alpha_composite(lay)
     if t > 2.6:
-        bubble(base, 640, 330, "いってきまーす！", font(F_MARU_B, 40), (t - 2.6) / 0.4)
+        bubble(base, 800, 330, "いってきまーす！", font(F_MARU_B, 40), (t - 2.6) / 0.4)
     if t > 3.2:
-        bubble(base, 1560, 400, "ワン！", font(F_MARU_B, 44), (t - 3.2) / 0.4)
+        bubble(base, 1640, 400, "ワン！", font(F_MARU_B, 44), (t - 3.2) / 0.4)
     return base
 
 
@@ -520,8 +514,8 @@ def scene_map(t, dur):
         text_c(ld, (480, 420 + k * 90), s, font(F_MARU, 50), (90, 60, 40, int(255 * ak)))
     base.alpha_composite(lay)
     draw_map(base, 1000, 90, 820, 840, 0, line_frac=clamp01((t - 0.4) / (dur - 1.4)), labels=True)
-    n = nobu_img(230)
-    c = cream_img(180)
+    n = nobu_img(300)
+    c = cream_img(210)
     paste(base, n, 300, 1010 - n.height)
     paste(base, c, 520, 1010 - c.height + math.sin(t * 3) * 3)
     return base
@@ -537,7 +531,7 @@ def scene_temple(i, t, dur):
     # キャラクター
     walk = clamp01(t / 1.1)
     hop = clamp01((t - 2.0) / 0.45) if num == 33 or num % 5 == 0 else 0
-    nx, cx2, n, c = draw_duo(base, 1080, 965, t, walk_in=walk, scale=0.85, hop=hop if hop < 1 else 0)
+    nx, cx2, n, c = draw_duo(base, 1080, 975, t, walk_in=walk, scale=0.85, hop=hop if hop < 1 else 0)
     # テキストパネル
     a = ease_out((t - 0.15) / 0.5)
     lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
@@ -560,9 +554,9 @@ def scene_temple(i, t, dur):
     base.alpha_composite(lay)
     # 吹き出し
     if t > 1.2:
-        bubble(base, nx + n.width * 0.4, 965 - n.height - 20, msg, font(F_MARU_B, 38), (t - 1.2) / 0.35)
+        bubble(base, nx + n.width * 0.4, 975 - n.height - 20, msg, font(F_MARU_B, 38), (t - 1.2) / 0.35)
     if t > 1.9 and num % 3 == 1:
-        bubble(base, cx2 + c.width * 0.6, 965 - c.height - 10, "ワン！", font(F_MARU_B, 34), (t - 1.9) / 0.35)
+        bubble(base, cx2 + c.width * 0.6, 975 - c.height - 10, "ワン！", font(F_MARU_B, 34), (t - 1.9) / 0.35)
     # 地図と御朱印
     draw_map(base, 1630, 70, 230, 236, num, t_pulse=t, bg_alpha=210)
     stamp_strip(base, num if t > 2.0 else num - 1, current=num, t=t)
