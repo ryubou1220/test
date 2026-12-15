@@ -114,26 +114,6 @@ def shadow(w):
     return s.filter(ImageFilter.GaussianBlur(6))
 
 
-def draw_duo(base, cx, ground, t, walk_in=1.0, scale=1.0, hop=0.0):
-    """nobu と クリームくんを並べて描く。t は秒。walk_in<1 の間は歩いて入ってくる"""
-    n = nobu_img(int(470 * scale))
-    c = cream_img(int(330 * scale))
-    walking = walk_in < 1
-    off = (1 - ease_out(walk_in)) * 700
-    bob_n = abs(math.sin(t * 9)) * 16 * scale if walking else math.sin(t * 2.2) * 3 * scale
-    bob_c = abs(math.sin(t * 9 + 1.2)) * 14 * scale if walking else math.sin(t * 2.6 + 1) * 3 * scale
-    hop_y = -abs(math.sin(hop * math.pi)) * 60 * scale if hop > 0 else 0
-    gap = int(40 * scale)
-    nx = cx - n.width - gap // 2 + off
-    cx2 = cx + gap // 2 + off
-    for im, x, b in ((n, nx, bob_n), (c, cx2, bob_c)):
-        sh = shadow(int(im.width * 0.9))
-        paste(base, sh, x + im.width * 0.05, ground - sh.height // 2)
-    paste(base, n, nx, ground - n.height - bob_n + hop_y)
-    paste(base, c, cx2, ground - c.height - bob_c + hop_y)
-    return nx, cx2, n, c
-
-
 def bubble(base, x, y, s, f, alpha=1.0, tail="down"):
     d0 = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
     l, t_, r, b = d0.textbbox((0, 0), s, font=f)
@@ -166,8 +146,17 @@ SEASONS = {
 }
 
 
+# 章分け: 春 1〜9番 / 夏 10〜19番 / 秋 20〜27番 / 冬 28〜33番
+CHAPTERS = [("spring", 1, 9, "和歌山・大阪・奈良"), ("summer", 10, 19, "宇治・大津・京都"),
+            ("autumn", 20, 27, "京都・大阪・兵庫"), ("winter", 28, 33, "丹後・琵琶湖・岐阜")]
+
+
 def season_of(i):
-    return ["spring", "summer", "autumn", "winter"][min(3, i * 4 // 33)]
+    n = i + 1
+    for se, a, b, _ in CHAPTERS:
+        if a <= n <= b:
+            return se
+    return "winter"
 
 
 def ridge(rng, w, base, amp, n=5):
@@ -237,12 +226,20 @@ def draw_pagoda(d, cx, gy, s, season):
 
 
 @lru_cache(maxsize=None)
-def temple_bg(i):
+def temple_bg(i, evening=False):
     num, name, yomi, loc, honzon, msg, lat, lon, kind = TEMPLES[i]
     se = season_of(i)
-    S = SEASONS[se]
+    S = dict(SEASONS[se])
+    if evening:
+        S["sky"] = ((50, 45, 110), (250, 150, 110))
+        S["mt"] = ((60, 50, 80), (120, 90, 120))
     rng = np.random.default_rng(num * 7 + 3)
     im = vgrad(W, H, *S["sky"])
+    if evening:  # まんまるお月さま
+        gl = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        ImageDraw.Draw(gl).ellipse((980, 90, 1220, 330), fill=(255, 240, 200, 120))
+        im.alpha_composite(gl.filter(ImageFilter.GaussianBlur(30)))
+        ImageDraw.Draw(im).ellipse((1030, 140, 1170, 280), fill=(255, 248, 215))
     d = ImageDraw.Draw(im)
     # 雲
     cl = Image.new("RGBA", (W, H), (0, 0, 0, 0))
@@ -384,7 +381,8 @@ def stamp_img(num, size):
     return im
 
 
-def stamp_strip(base, done, current=None, t=0.0):
+def stamp_strip(base, done, pops=(), t=0.0):
+    """done 番までは押印済み。pops=[(番号, 押す時刻)] はその時刻にポンと押される"""
     lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(lay)
     y0, size = 990, 44
@@ -393,21 +391,677 @@ def stamp_strip(base, done, current=None, t=0.0):
     x_start, step = 240, (W - 120 - 240 - size) / 32
     for k in range(33):
         x = x_start + k * step
-        if k < done:
-            pass
-        else:
+        if k >= done:
             d.ellipse((x + 4, y0 + 4, x + size - 4, y0 + size - 4), outline=(200, 170, 140, 255), width=2)
     base.alpha_composite(lay)
-    for k in range(min(done, 33)):
+    items = [(k, 1.0) for k in range(min(done, 33))]
+    items += [(n - 1, clamp01((t - tp) / 0.35)) for n, tp in pops if t >= tp]
+    for k, p in items:
         x = x_start + k * step
-        sz = size
-        if current is not None and k == current - 1:
-            p = clamp01((t - 2.0) / 0.35)
-            if p <= 0:
-                continue
-            sz = int(size * (1 + 1.2 * (1 - ease_out(p))))
-        im = stamp_img(k + 1, sz)
-        paste(base, im, x + size / 2 - sz / 2, y0 + size / 2 - sz / 2)
+        sz = int(size * (1 + 1.4 * (1 - ease_out(p))))
+        paste(base, stamp_img(k + 1, sz), x + size / 2 - sz / 2, y0 + size / 2 - sz / 2)
+
+
+
+# ---------------------------------------------------------------- effects
+def heart(d, x, y, s, col=(255, 110, 150, 255)):
+    d.ellipse((x - s, y - s * 0.6, x, y + s * 0.4), fill=col)
+    d.ellipse((x, y - s * 0.6, x + s, y + s * 0.4), fill=col)
+    d.polygon([(x - s * 0.97, y), (x + s * 0.97, y), (x, y + s * 1.1)], fill=col)
+
+
+def sparkle(d, x, y, s, col=(255, 230, 120, 255)):
+    pts = []
+    for k in range(8):
+        r = s if k % 2 == 0 else s * 0.28
+        a = k * math.pi / 4
+        pts.append((x + r * math.cos(a), y + r * math.sin(a)))
+    d.polygon(pts, fill=col)
+
+
+def drop(d, x, y, s, col=(120, 190, 255, 255)):
+    d.ellipse((x - s * 0.6, y, x + s * 0.6, y + s * 1.2), fill=col)
+    d.polygon([(x - s * 0.55, y + s * 0.45), (x + s * 0.55, y + s * 0.45), (x, y - s * 0.6)], fill=col)
+
+
+def effect(base, kind, x, y, t, t0=1.2):
+    """キャラの頭のあたり (x, y) にエフェクトを出す"""
+    if kind is None or t < t0:
+        return
+    lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(lay)
+    tt = t - t0
+    for k in range(5):
+        ph = (tt * 0.9 + k / 5) % 1.0
+        a = int(255 * min(1, (1 - ph) * 2) * min(1, ph * 6))
+        ox = math.sin(k * 2.1 + tt * 2) * 70
+        if kind == "hearts":
+            heart(d, x + ox, y - ph * 200, 18 + k % 3 * 5, (255, 110, 150, a))
+        elif kind == "sparkles":
+            sparkle(d, x + math.cos(k * 1.3) * 160, y + math.sin(k * 1.7) * 120 - 40, 16 + 10 * abs(math.sin(tt * 5 + k)),
+                    (255, 225, 110, a))
+        elif kind == "notes":
+            text_c(d, (x + ox, y - ph * 220), "♪" if k % 2 else "♫", font(F_MARU_B, 46 + k % 3 * 8), (90, 120, 220, a))
+        elif kind == "sweat" and k < 3:
+            drop(d, x + (k - 1) * 70, y + ph * 90 - 30, 14, (120, 190, 255, a))
+        elif kind == "zzz" and k < 3:
+            text_c(d, (x + 40 + ph * 90 + k * 10, y - ph * 160), "Z", font(F_MARU_B, 34 + k * 12), (110, 110, 190, a))
+    base.alpha_composite(lay)
+
+
+def confetti(base, t, n=90):
+    lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(lay)
+    rng = random.Random(33)
+    cols = [(240, 80, 80), (255, 200, 60), (80, 170, 240), (120, 210, 120), (240, 130, 220)]
+    for _ in range(n):
+        x0, sp, ph, c = rng.uniform(0, W), rng.uniform(250, 450), rng.uniform(0, 6.28), rng.choice(cols)
+        y = -40 + sp * t - rng.uniform(0, 500)
+        if y < -40 or y > H:
+            continue
+        x = x0 + 40 * math.sin(t * 3 + ph)
+        w = 14 * abs(math.cos(t * 6 + ph)) + 3
+        d.rectangle((x - w, y - 9, x + w, y + 9), fill=c + (240,))
+    base.alpha_composite(lay)
+
+
+# ---------------------------------------------------------------- decorations
+def deco_wisteria(base, t):
+    lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(lay)
+    d.rectangle((0, 0, W, 40), fill=(110, 80, 50, 255))
+    rng = random.Random(5)
+    for k in range(26):
+        x = 40 + k * 74 + rng.uniform(-15, 15)
+        ln = rng.uniform(160, 300)
+        sway = math.sin(t * 1.6 + k) * 10
+        for j in range(14):
+            f = j / 13
+            yy = 30 + f * ln
+            r = 26 * (1 - f * 0.7)
+            c = lerp_c((170, 120, 220), (230, 200, 250), f)
+            d.ellipse((x + sway * f - r, yy - r * 0.8, x + sway * f + r, yy + r * 0.8), fill=c + (235,))
+    base.alpha_composite(lay)
+
+
+def deco_hydrangea(base, t):
+    lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(lay)
+    rng = random.Random(10)
+    for bx in (640, 760, 1560, 1700, 1840):
+        for _ in range(3):
+            lx, ly = bx + rng.uniform(-70, 70), 960 + rng.uniform(-20, 20)
+            d.ellipse((lx - 70, ly - 35, lx + 70, ly + 35), fill=(60, 130, 70, 255))
+        for _ in range(3):
+            cx, cy = bx + rng.uniform(-60, 60), 900 + rng.uniform(-30, 20)
+            base_c = rng.choice([(110, 140, 230), (170, 120, 220), (230, 140, 190)])
+            for _ in range(30):
+                a, r = rng.uniform(0, 6.28), rng.uniform(0, 45)
+                px, py = cx + r * math.cos(a), cy + r * math.sin(a) * 0.8
+                c = lerp_c(base_c, (255, 255, 255), rng.uniform(0, 0.35))
+                d.ellipse((px - 9, py - 9, px + 9, py + 9), fill=c + (255,))
+    base.alpha_composite(lay)
+
+
+def deco_turtle(base, t):
+    x = 1950 - min(t, 3.6) * 110
+    y = 975
+    lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(lay)
+    step = math.sin(t * 6) * 8
+    for lx, ph in ((-45, 0), (40, 3.14)):
+        d.ellipse((x + lx - 16, y - 30 + math.sin(t * 6 + ph) * 4, x + lx + 16, y - 2), fill=(120, 170, 90, 255))
+    d.ellipse((x - 105, y - 45, x - 55, y - 5 + step * 0.2), fill=(130, 180, 100, 255))  # 頭
+    d.ellipse((x - 93, y - 35, x - 83, y - 25), fill=(30, 30, 30, 255))
+    d.chord((x - 75, y - 105, x + 75, y + 15), 180, 360, fill=(70, 130, 70, 255), outline=(40, 90, 40, 255), width=4)
+    for k in range(-1, 2):
+        d.regular_polygon((x + k * 40, y - 62, 18), 6, fill=(95, 160, 85, 255))
+    base.alpha_composite(lay)
+
+
+def deco_daruma(base, t):
+    lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(lay)
+    rng = random.Random(23)
+    spots = [(rng.uniform(620, 1880), rng.uniform(860, 975)) for _ in range(18)]
+    spots.sort(key=lambda p: p[1])
+    for k, (x, y) in enumerate(spots):
+        p = ease_back((t - 0.8 - k * 0.12) / 0.4)
+        if p <= 0:
+            continue
+        s = (26 + (y - 860) / 5) * p
+        d.ellipse((x - s, y - s * 2.1, x + s, y), fill=(205, 35, 35, 255), outline=(150, 20, 20, 255), width=2)
+        d.ellipse((x - s * 0.6, y - s * 1.75, x + s * 0.6, y - s * 0.95), fill=(255, 240, 225, 255))
+        d.ellipse((x - s * 0.35, y - s * 1.45, x - s * 0.12, y - s * 1.22), fill=(20, 20, 20, 255))
+        if k % 3 == 0:  # 勝った！で両目
+            d.ellipse((x + s * 0.12, y - s * 1.45, x + s * 0.35, y - s * 1.22), fill=(20, 20, 20, 255))
+        d.ellipse((x - s * 0.25, y - s * 0.75, x + s * 0.25, y - s * 0.45), fill=(255, 200, 60, 255))
+    base.alpha_composite(lay)
+
+
+# ---------------------------------------------------------------- characters (actions)
+def put_char(base, im, x, ground, bob=0.0, rot=0.0, flip=False, shadow_on=True):
+    if flip:
+        im = im.transpose(Image.FLIP_LEFT_RIGHT)
+    if shadow_on:
+        sh = shadow(int(im.width * 0.9))
+        paste(base, sh, x + im.width * 0.05, ground - sh.height // 2)
+    if rot:
+        r = im.rotate(rot, resample=Image.BICUBIC, expand=True)
+        cx, cy = x + im.width / 2, ground - bob - im.height / 2
+        paste(base, r, cx - r.width / 2, cy - r.height / 2)
+    else:
+        paste(base, im, x, ground - im.height - bob)
+
+
+def duo(base, t, cx=1080, ground=975, scale=0.85, enter="right", action=None, speed=1.0):
+    """歩いて登場 → アクション。返り値: (nobu の頭の位置, クリームくんの頭の位置)"""
+    n = nobu_img(int(470 * scale))
+    c = cream_img(int(330 * scale))
+    T = 1.1 / speed
+    walk = clamp01(t / T)
+    walking = walk < 1
+    sign = 1 if enter == "right" else -1
+    off = sign * (1 - ease_out(walk)) * 800
+    fq = 9 * speed
+    bn = abs(math.sin(t * fq)) * 16 * scale if walking else math.sin(t * 2.2) * 3 * scale
+    bc = abs(math.sin(t * fq + 1.2)) * 14 * scale if walking else math.sin(t * 2.6 + 1) * 3 * scale
+    rot_n = rot_c = 0.0
+    flip_c = False
+    cxo = 0.0
+    ta = t - T
+    if action == "jump" and ta > 0:
+        for st in (0.3, 0.9):
+            p = clamp01((ta - st) / 0.45)
+            if 0 < p < 1:
+                h = math.sin(p * math.pi) * 90 * scale
+                bn += h
+                bc += h * 0.9
+    elif action == "bow" and ta > 0:
+        p = clamp01((ta - 0.2) / 1.2)
+        rot_n = -math.sin(p * math.pi) * 14
+    elif action == "wag" and ta > 0:
+        rot_c = math.sin(ta * 14) * 6
+    elif action == "spin" and ta > 0:
+        flip_c = int(ta / 0.25) % 2 == 1 and ta < 1.5
+        p = clamp01((ta - 0.2) / 1.2)
+        bc += abs(math.sin(p * math.pi * 3)) * 40 * scale
+    elif action == "run" and ta > 0:
+        p = clamp01((ta - 0.2) / 1.8)
+        cxo = math.sin(p * math.pi) * 520 * scale
+        if 0 < p < 1:
+            bc += abs(math.sin(ta * 14)) * 18 * scale
+            flip_c = p > 0.5
+    elif action == "sleep" and ta > 0:
+        rot_c = -6 if ta > 0.4 else 0
+    gap = int(40 * scale)
+    nx = cx - n.width - gap // 2 + off
+    cx2 = cx + gap // 2 + off + cxo
+    put_char(base, n, nx, ground, bn, rot_n)
+    put_char(base, c, cx2, ground, bc, rot_c, flip_c)
+    return (nx + n.width * 0.45, ground - n.height - bn), (cx2 + c.width * 0.5, ground - c.height - bc), n, c
+
+
+def camera(img, z, fx, fy):
+    if z <= 1.001:
+        return img
+    w, h = W / z, H / z
+    x0 = min(max(fx - w / 2, 0), W - w)
+    y0 = min(max(fy - h / 2, 0), H - h)
+    return img.resize((W, H), Image.BILINEAR, box=(x0, y0, x0 + w, y0 + h))
+
+
+def cam_path(t, dur, z0, z1, f0, f1, ramp=2.2):
+    p = ease_out(t / ramp) if ramp else 1
+    return z0 + (z1 - z0) * p, f0[0] + (f1[0] - f0[0]) * p, f0[1] + (f1[1] - f0[1]) * p
+
+
+# ---------------------------------------------------------------- UI
+def info_panel(base, i, t, t0=0.15):
+    num, name, yomi, loc, honzon, msg, lat, lon, kind = TEMPLES[i]
+    a = ease_out((t - t0) / 0.5)
+    if a <= 0:
+        return
+    lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(lay)
+    px = 70 - 60 * (1 - a)
+    al = int(255 * a)
+    d.rounded_rectangle((px, 70, px + 680, 600), radius=36, fill=(255, 250, 238, int(232 * a)),
+                        outline=(160, 110, 70, al), width=4)
+    d.rounded_rectangle((px + 40, 105, px + 300, 185), radius=20, fill=(180, 45, 35, al))
+    text_c(d, (px + 170, 145), f"第{kansuji(num)}番", font(F_MIN, 52), (255, 255, 255, al))
+    text_c(d, (px + 330, 145), SEASONS[season_of(i)]["name"], font(F_MIN, 40), (160, 110, 70, al), "lm")
+    nf = font(F_MIN, 96 if len(name) <= 4 else (78 if len(name) <= 6 else 64))
+    text_c(d, (px + 40, 280), name, nf, (60, 40, 30, al), "lm")
+    text_c(d, (px + 44, 360), yomi, font(F_MARU, 34), (150, 110, 80, al), "lm")
+    d.line([(px + 40, 405), (px + 640, 405)], fill=(200, 170, 130, al), width=3)
+    text_c(d, (px + 40, 455), "所在地", font(F_MARU_B, 30), (180, 45, 35, al), "lm")
+    text_c(d, (px + 170, 455), loc, font(F_MARU, 36), (70, 50, 35, al), "lm")
+    text_c(d, (px + 40, 530), "ご本尊", font(F_MARU_B, 30), (180, 45, 35, al), "lm")
+    text_c(d, (px + 170, 530), honzon, font(F_MARU, 40), (70, 50, 35, al), "lm")
+    base.alpha_composite(lay)
+
+
+def ui(base, num, t, t_stamp, pops=None):
+    draw_map(base, 1630, 70, 230, 236, num, t_pulse=t, bg_alpha=210)
+    pops = pops if pops is not None else [(num, t_stamp)]
+    stamp_strip(base, min(n for n, _ in pops) - 1, pops, t)
+
+
+def big_text(base, s, t, t0, y=300, size=150, col=(200, 50, 40), dur=1.6):
+    p = (t - t0)
+    if p < 0 or p > dur:
+        return
+    sc = ease_back(p / 0.35)
+    a = min(1, (dur - p) / 0.4)
+    f = font(F_MARU_B, max(8, int(size * sc)))
+    lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    text_c(ImageDraw.Draw(lay), (W / 2 + 150, y), s, f, col + (int(255 * a),), stroke=8,
+           stroke_fill=(255, 255, 255, int(255 * a)))
+    base.alpha_composite(lay)
+
+
+# ---------------------------------------------------------------- temple scene types
+STYLE = {
+    1: dict(dur=4.8, action="bow", fx="sparkles", cam=(1.6, 1.0, (1740, 480), (960, 540)), cream="ワン！"),
+    3: dict(enter="left", action="wag", fx="hearts", cream="クンクン…"),
+    5: dict(deco="wisteria", action="bow", fx="notes", cream="いいにおい〜"),
+    6: dict(action="bow", fx="sparkles"),
+    7: dict(enter="left", action="jump", fx="notes", cream="ワンワン！"),
+    9: dict(action="bow", cam=(1.0, 1.15, (1250, 640), (1250, 640)), cream=None),
+    10: dict(deco="hydrangea", action="wag", fx="hearts", cream="きれいだワン"),
+    12: dict(action="sleep", cfx="zzz", cream="すやすや…"),
+    13: dict(evening=True, action="bow", fx="sparkles", cream="おつきさま！"),
+    15: dict(enter="left", action="bow", fx="sparkles"),
+    20: dict(action="run", cream="まつ、ながーい！"),
+    21: dict(enter="left", action="wag", fx="hearts", cream="なでなでして〜"),
+    22: dict(deco="turtle", action="bow", cream="カメさん？"),
+    23: dict(deco="daruma", action="jump", fx="sparkles", cream="かったワン！"),
+    24: dict(enter="left", action="wag", fx="hearts"),
+    25: dict(action="bow", fx="sweat", cream="ハァハァ"),
+    26: dict(dur=4.6, action="bow", cam=(1.9, 1.0, (1350, 260), (960, 540)), cream="たかーい！"),
+    27: dict(enter="left", action="spin", fx="notes", particles=130, cream="もみじだワン"),
+    29: dict(action="run", cream="ワォーン！"),
+    32: dict(enter="left", action="jump", fx="sweat", speed=1.8, cream="いそげ〜！"),
+}
+STAIRS = {2: 231, 4: None, 8: 399, 11: None, 31: 808}
+
+
+def scene_std(i, t, dur):
+    num = i + 1
+    st = STYLE.get(num, {})
+    world = temple_bg(i, st.get("evening", False)).copy()
+    deco = st.get("deco")
+    if deco == "turtle":
+        deco_turtle(world, t)
+    if deco == "daruma":
+        deco_daruma(world, t)
+    particles(world, i, t + i * 3, st.get("particles", 40))
+    hn, hc, n, c = duo(world, t, enter=st.get("enter", "right"), action=st.get("action"), speed=st.get("speed", 1.0))
+    effect(world, st.get("fx"), hn[0], hn[1] + 40, t, 1.3)
+    effect(world, st.get("cfx"), hc[0], hc[1] + 20, t, 1.6)
+    if deco == "wisteria":
+        deco_wisteria(world, t)
+    if deco == "hydrangea":
+        deco_hydrangea(world, t)
+    if t > 1.2:
+        bubble(world, hn[0], hn[1] - 20, TEMPLES[i][5], font(F_MARU_B, 38), (t - 1.2) / 0.35)
+    cl = st.get("cream", "ワン！" if num % 3 == 1 else None)
+    if cl and t > 1.9:
+        bubble(world, hc[0] + 40, hc[1] - 10, cl, font(F_MARU_B, 34), (t - 1.9) / 0.35)
+    if "cam" in st:
+        z0, z1, f0, f1 = st["cam"]
+        world = camera(world, *cam_path(t, dur, z0, z1, f0, f1, ramp=dur - 1.2 if z1 > z0 else 2.4))
+    info_panel(world, i, t)
+    ui(world, num, t, dur - 1.3)
+    return world
+
+
+STAIR = (330, 1040, 1230, 500)
+
+
+@lru_cache(maxsize=None)
+def stairs_bg(i):
+    se = season_of(i)
+    S = SEASONS[se]
+    rng = np.random.default_rng(i)
+    im = vgrad(W, H, *S["sky"])
+    d = ImageDraw.Draw(im)
+    for k in range(2):
+        col = lerp_c(S["mt"][1], S["sky"][1], 0.4 - k * 0.2)
+        d.polygon(ridge(rng, W, 330 + k * 120, 50) + [(W, H), (0, H)], fill=col)
+    hill = lerp_c(S["mt"][0], (90, 70, 50), 0.2) if se != "winter" else (225, 230, 240)
+    d.polygon([(0, H), (0, 840), (700, 700), (1250, 500), (W, 470), (W, H)], fill=hill)
+    lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ld = ImageDraw.Draw(lay)
+    draw_hall(ld, 1300, 505, 0.55, se)
+    # 石段
+    x0, y0, x1, y1 = STAIR
+    n = 26
+    for k in range(n):
+        f0, f1 = k / n, (k + 1) / n
+        ax, ay = x0 + (x1 - x0) * f0, y0 + (y1 - y0) * f0
+        bx, by = x0 + (x1 - x0) * f1, y0 + (y1 - y0) * f1
+        wv = 130 - 80 * f0
+        c = (200 - k % 2 * 18, 192 - k % 2 * 18, 180 - k % 2 * 18)
+        ld.polygon([(ax - wv, ay), (ax + wv, ay), (bx + wv * 0.97, by), (bx - wv * 0.97, by)], fill=c + (255,))
+        ld.line([(bx - wv, by), (bx + wv, by)], fill=(140, 130, 120, 255), width=3)
+    # 灯籠と木
+    tc = {"spring": (255, 190, 210), "summer": (60, 140, 70), "autumn": (225, 100, 40), "winter": (245, 248, 252)}[se]
+    for k in range(7):
+        f = k / 7 + 0.05
+        bx, by = x0 + (x1 - x0) * f, y0 + (y1 - y0) * f
+        for side in (-1, 1):
+            tx = bx + side * (230 - 140 * f)
+            r = 70 - 40 * f
+            ld.rectangle((tx - 5, by - r * 2.2, tx + 5, by), fill=(100, 70, 50, 255))
+            ld.ellipse((tx - r, by - r * 3.4, tx + r, by - r * 1.6), fill=tc + (255,))
+    im.alpha_composite(lay)
+    return im
+
+
+def scene_stairs(i, t, dur):
+    num = i + 1
+    steps = STAIRS[num]
+    world = stairs_bg(i).copy()
+    particles(world, i, t, 30)
+    climb = 3.4
+    p = clamp01(t / climb)
+    x0, y0, x1, y1 = STAIR
+    gx, gy = x0 + (x1 - x0) * (0.03 + 0.92 * p), y0 + (y1 - y0) * (0.03 + 0.92 * p)
+    sc = 0.66 - 0.22 * p
+    n, c = nobu_img(int(470 * sc)), cream_img(int(330 * sc))
+    moving = p < 1
+    bob = abs(math.sin(t * 10)) * 14 * sc if moving else 0
+    put_char(world, c, gx + 10 * sc, gy, abs(math.sin(t * 10 + 1)) * 12 * sc if moving else 0)
+    put_char(world, n, gx - n.width - 10 * sc, gy + 30 * sc, bob)
+    hx, hy = gx - n.width / 2, gy - n.height
+    if moving:
+        effect(world, "sweat", hx, hy + 10, t, 0.6)
+    lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(lay)
+    if steps:
+        cnt = int(steps * ease_out(p) if p < 1 else steps)
+        text_c(d, (1500, 720), f"{cnt}段", font(F_MARU_B, 120), (190, 50, 40, 255), stroke=8, stroke_fill=(255, 255, 255, 255))
+    else:
+        text_c(d, (1450, 720), "けわしい山道…", font(F_MARU_B, 90), (110, 80, 50, 255), stroke=8,
+               stroke_fill=(255, 255, 255, 255))
+    world.alpha_composite(lay)
+    if moving and t > 0.8:
+        bubble(world, hx, hy - 10, "ハァ…ハァ…", font(F_MARU_B, 30), (t - 0.8) / 0.3)
+    if t > climb:
+        big_text(world, "とうちゃく！", t, climb, y=300, size=110, col=(230, 120, 40), dur=1.4)
+    if t > climb + 0.5:
+        bubble(world, hx, hy - 10, TEMPLES[i][5], font(F_MARU_B, 34), (t - climb - 0.5) / 0.35)
+    info_panel(world, i, t, climb - 0.2)
+    ui(world, num, t, dur - 1.2)
+    return world
+
+
+@lru_cache(maxsize=None)
+def stage_bg():
+    i = 15
+    im = vgrad(W, H, *SEASONS["summer"]["sky"])
+    d = ImageDraw.Draw(im)
+    rng = np.random.default_rng(16)
+    for k in range(3):
+        col = lerp_c((110, 170, 120), (40, 120, 70), k / 2)
+        d.polygon(ridge(rng, W, 420 + k * 150, 60) + [(W, H), (0, H)], fill=col)
+    lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ld = ImageDraw.Draw(lay)
+    wood = (150, 95, 55, 255)
+    # 舞台の下の柱組み
+    for k in range(9):
+        x = 860 + k * 115
+        ld.rectangle((x - 12, 600, x + 12, H), fill=wood)
+    for y in (720, 840, 960):
+        ld.rectangle((840, y - 10, 1820, y + 10), fill=wood)
+    ld.rectangle((820, 575, 1840, 615), fill=(170, 120, 70, 255))
+    ld.rectangle((820, 545, 1840, 560), fill=(150, 95, 55, 255))
+    # 本堂
+    ld.rectangle((1380, 330, 1840, 575), fill=(245, 235, 215, 255))
+    for k in range(5):
+        x = 1380 + k * 115
+        ld.rectangle((x - 9, 330, x + 9, 575), fill=(196, 60, 40, 255))
+    curve_roof(ld, 1650, 340, 170, 380, 180, (85, 75, 70, 255), lift=24)
+    # 手前の木々
+    for x in (60, 200, 360, 520, 680):
+        for _ in range(6):
+            ox, oy, r = rng.uniform(-80, 80), rng.uniform(780, 1000), rng.uniform(60, 100)
+            ld.ellipse((x + ox - r, oy - r, x + ox + r, oy + r), fill=lerp_c((50, 130, 70), (30, 90, 50), rng.uniform(0, 1)) + (255,))
+    im.alpha_composite(lay)
+    return im
+
+
+def scene_stage(i, t, dur):
+    num = i + 1
+    world = stage_bg().copy()
+    particles(world, i, t, 30)
+    hn, hc, n, c = duo(world, t, cx=1150, ground=578, scale=0.6, action="jump")
+    effect(world, "sparkles", hn[0], hn[1] + 40, t, 1.4)
+    if t > 1.0:
+        bubble(world, hn[0], hn[1] - 10, TEMPLES[i][5], font(F_MARU_B, 34), (t - 1.0) / 0.35)
+    if t > 1.8:
+        bubble(world, hc[0] + 30, hc[1] - 10, "たかーい！", font(F_MARU_B, 32), (t - 1.8) / 0.35)
+    world = camera(world, *cam_path(t, dur, 2.0, 1.0, (1150, 480), (960, 540), ramp=2.6))
+    info_panel(world, i, t, 1.6)
+    ui(world, num, t, dur - 1.3)
+    return world
+
+
+def scene_bell(i, t, dur):
+    num = i + 1
+    world = vgrad(W, H, (50, 45, 110), (250, 150, 110))
+    d = ImageDraw.Draw(world)
+    rng = np.random.default_rng(14)
+    d.ellipse((1030, 140, 1170, 280), fill=(255, 248, 215))
+    for k in range(2):
+        d.polygon(ridge(rng, W, 470 + k * 120, 40) + [(W, H), (0, H)], fill=lerp_c((90, 70, 110), (60, 45, 80), k))
+    d.rectangle((0, 640, W, 900), fill=(120, 110, 170))  # 琵琶湖
+    for k in range(10):
+        y = 660 + k * 22
+        d.line([(rng.uniform(0, W), y), (rng.uniform(0, W), y)], fill=(200, 160, 170), width=3)
+    d.rectangle((0, 900, W, H), fill=(150, 130, 120))
+    # 鐘楼
+    lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ld = ImageDraw.Draw(lay)
+    ld.rectangle((1210, 860, 1690, 900), fill=(130, 125, 120, 255))
+    for x in (1270, 1630):
+        ld.rectangle((x - 14, 470, x + 14, 870), fill=(110, 50, 35, 255))
+    ld.rectangle((1250, 470, 1650, 500), fill=(110, 50, 35, 255))
+    curve_roof(ld, 1450, 480, 330, 300, 90, (50, 45, 60, 255), lift=24)
+    world.alpha_composite(lay)
+    # 鐘（ゆれる）
+    hit = 1.6
+    sw = math.sin((t - hit) * 7) * 6 * math.exp(-(t - hit) * 1.2) if t > hit else 0
+    bell = Image.new("RGBA", (300, 340), (0, 0, 0, 0))
+    bd = ImageDraw.Draw(bell)
+    bd.rectangle((140, 0, 160, 40), fill=(80, 70, 50, 255))
+    bd.rounded_rectangle((60, 30, 240, 320), radius=70, fill=(95, 85, 60, 255))
+    bd.rectangle((50, 290, 250, 325), fill=(85, 75, 55, 255))
+    for k in range(3):
+        bd.line([(70, 120 + k * 50), (230, 120 + k * 50)], fill=(70, 60, 45, 255), width=4)
+    bell = bell.rotate(sw, center=(150, 0), resample=Image.BICUBIC)
+    paste(world, bell, 1300, 500)
+    # 撞木
+    sx = 1180 - (60 * math.sin(clamp01((t - 0.9) / 0.7) * math.pi) if t < hit else 0)
+    d = ImageDraw.Draw(world)
+    d.rounded_rectangle((sx - 160, 690, sx + 40, 720), radius=12, fill=(150, 110, 70))
+    if t > hit:  # 音の波紋
+        lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        ld = ImageDraw.Draw(lay)
+        for k in range(3):
+            r = ((t - hit) * 300 + k * 120) % 600
+            a = int(200 * (1 - r / 600))
+            ld.ellipse((1450 - r, 670 - r * 0.6, 1450 + r, 670 + r * 0.6), outline=(255, 230, 180, a), width=6)
+        world.alpha_composite(lay)
+    big_text(world, "ゴーン…", t, hit, y=330, size=140, col=(120, 70, 150), dur=2.2)
+    hn, hc, n, c = duo(world, t, cx=980, ground=975, scale=0.8, enter="left", action="bow")
+    if t > 2.8:
+        bubble(world, hn[0] + 120, hn[1] - 10, TEMPLES[i][5], font(F_MARU_B, 34), (t - 2.8) / 0.35)
+    info_panel(world, i, t, 2.6)
+    ui(world, num, t, dur - 1.2)
+    return world
+
+
+def scene_boat(i, t, dur):
+    num = i + 1
+    S = SEASONS["winter"]
+    world = vgrad(W, H, *S["sky"])
+    d = ImageDraw.Draw(world)
+    rng = np.random.default_rng(30)
+    d.polygon(ridge(rng, W, 420, 40) + [(W, H), (0, H)], fill=(190, 200, 220))
+    d.rectangle((0, 520, W, H), fill=(80, 140, 190))
+    # 竹生島
+    d.ellipse((1250, 300, 2100, 760), fill=(70, 100, 80))
+    d.chord((1250, 330, 2100, 790), 180, 360, fill=(240, 244, 250))
+    lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    draw_hall(ImageDraw.Draw(lay), 1650, 470, 0.32, "winter")
+    world.alpha_composite(lay)
+    lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ld = ImageDraw.Draw(lay)
+    for k in range(26):
+        y = 560 + (k * 19) % 480
+        x = (k * 337 + t * 60 * (1 + k % 3)) % (W + 200) - 100
+        ld.line([(x, y), (x + 90, y)], fill=(190, 225, 245, 200), width=4)
+    world.alpha_composite(lay)
+    particles(world, i, t, 40)
+    # 船
+    bx = -300 + 1250 * ease_out(clamp01(t / 3.2))
+    rock = math.sin(t * 3) * 8
+    by = 900 + rock
+    n, c = nobu_img(300), cream_img(210)
+    paste(world, n, bx + 120, by - n.height + 60)
+    paste(world, c, bx + 300, by - c.height + 40 + math.sin(t * 3 + 1) * 4)
+    d = ImageDraw.Draw(world)
+    d.polygon([(bx, by), (bx + 560, by), (bx + 500, by + 90), (bx + 60, by + 90)], fill=(150, 90, 50))
+    d.rectangle((bx, by - 10, bx + 560, by + 8), fill=(110, 65, 35))
+    d.rectangle((bx + 60, by - 230, bx + 70, by), fill=(110, 65, 35))
+    d.polygon([(bx + 75, by - 225), (bx + 75, by - 60), (bx + 210, by - 70)], fill=(250, 245, 230))
+    if t > 1.0:
+        bubble(world, bx + 120 + n.width * 0.45, by - n.height + 40, TEMPLES[i][5], font(F_MARU_B, 34), (t - 1.0) / 0.35)
+    if t > 2.0:
+        bubble(world, bx + 300 + c.width * 0.5, by - c.height + 20, "ふねだワン！", font(F_MARU_B, 30), (t - 2.0) / 0.35)
+    info_panel(world, i, t, 1.5)
+    ui(world, num, t, dur - 1.2)
+    return world
+
+
+def scene_matanozoki(i, t, dur):
+    num = i + 1
+    world = temple_bg(i).copy()
+    particles(world, i, t, 50)
+    hn, hc, n, c = duo(world, t, enter="left", action=None)
+    flip_t = 2.0
+    if 1.0 < t < flip_t + 0.2:
+        bubble(world, hn[0], hn[1] - 10, "股のぞき してみよう！", font(F_MARU_B, 36), (t - 1.0) / 0.35)
+    if t > flip_t:
+        ang = 180 * ease_out((t - flip_t) / 0.7)
+        world = world.rotate(ang, resample=Image.BICUBIC, fillcolor=(80, 150, 200, 255))
+        lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        a = ease_out((t - flip_t - 0.6) / 0.4)
+        if a > 0:
+            text_c(ImageDraw.Draw(lay), (1250, 620), "天にかかる橋みたい！", font(F_MARU_B, 80),
+                   (40, 90, 160, int(255 * a)), stroke=8, stroke_fill=(255, 255, 255, int(255 * a)))
+        world.alpha_composite(lay)
+    info_panel(world, i, t)
+    ui(world, num, t, dur - 1.3)
+    return world
+
+
+def scene_finale(i, t, dur):
+    num = i + 1
+    world = temple_bg(i).copy()
+    particles(world, i, t, 40)
+    hn, hc, n, c = duo(world, t, action="jump")
+    if t > 2.2:
+        confetti(world, t - 2.2)
+    if t > 1.2:
+        bubble(world, hn[0], hn[1] - 10, TEMPLES[i][5], font(F_MARU_B, 38), (t - 1.2) / 0.35)
+    if t > 1.9:
+        bubble(world, hc[0] + 40, hc[1] - 10, "やったワン！", font(F_MARU_B, 34), (t - 1.9) / 0.35)
+    info_panel(world, i, t)
+    big_text(world, "満願！", t, 2.4, y=330, size=200, col=(210, 40, 40), dur=dur)
+    ui(world, num, t, 2.1)
+    return world
+
+
+MONTAGE = [16, 17, 18]  # 第17〜19番（0始まり）
+
+
+@lru_cache(maxsize=None)
+def montage_strip(k):
+    i = MONTAGE[k]
+    num, name = TEMPLES[i][0], TEMPLES[i][1]
+    w = 600
+    cols = [((255, 230, 200), (250, 200, 160)), ((210, 235, 255), (170, 210, 245)), ((220, 245, 215), (180, 225, 175))]
+    im = vgrad(w, 880, *cols[k])
+    d = ImageDraw.Draw(im)
+    draw_hall(d, w / 2, 860, 0.62, "summer")
+    d.rounded_rectangle((20, 20, 150, 90), radius=16, fill=(180, 45, 35))
+    text_c(d, (85, 55), f"{num}番", font(F_MARU_B, 40), (255, 255, 255))
+    fs = 92 if len(name) <= 3 else 74
+    for j, ch in enumerate(name):
+        text_c(d, (w - 90, 80 + j * (fs + 6)), ch, font(F_MIN, fs), (60, 40, 30))
+    text_c(d, (25, 110), TEMPLES[i][2], font(F_MARU, 26), (150, 110, 80), "lt")
+    return im
+
+
+def scene_montage(t, dur):
+    world = vgrad(W, H, (255, 248, 235), (245, 230, 205))
+    d = ImageDraw.Draw(world)
+    text_c(d, (W / 2, 52), "京都のまちなかを はしごするよ！", font(F_MARU_B, 54), (150, 70, 40))
+    starts = [0.3, 1.4, 2.5]
+    for k, st in enumerate(starts):
+        p = ease_out((t - st) / 0.5)
+        if p <= 0:
+            continue
+        x = 30 + k * 630
+        y = 100 - (1 - p) * 900
+        world.alpha_composite(montage_strip(k), (int(x), int(y)))
+        if t > st + 0.5:
+            i = MONTAGE[k]
+            bubble(world, x + 300, 330, TEMPLES[i][5], font(F_MARU_B, 30), (t - st - 0.5) / 0.3)
+    # 2人が画面を横切って歩く
+    p = t / dur
+    gx = -200 + 2300 * p
+    n, c = nobu_img(300), cream_img(210)
+    bob = abs(math.sin(t * 9)) * 12
+    put_char(world, n, gx - n.width, 975, bob)
+    put_char(world, c, gx + 20, 975, abs(math.sin(t * 9 + 1)) * 10)
+    pops = [(TEMPLES[MONTAGE[k]][0], st + 0.6) for k, st in enumerate(starts)]
+    cur = max([n_ for n_, tp in pops if t >= tp] or [pops[0][0]])
+    stamp_strip(world, pops[0][0] - 1, pops, t)
+    return world
+
+
+@lru_cache(maxsize=None)
+def chapter_bg(se):
+    S = SEASONS[se]
+    return vgrad(W, H, lerp_c(S["sky"][0], (255, 255, 255), 0.3), S["sky"][1])
+
+
+def scene_chapter(k, t, dur):
+    se, a, b, area = CHAPTERS[k]
+    S = SEASONS[se]
+    world = chapter_bg(se).copy()
+    particles(world, [0, 9, 19, 27][k], t, 110)
+    p = ease_back((t - 0.1) / 0.6)
+    col = {"spring": (235, 120, 150), "summer": (60, 150, 220), "autumn": (220, 100, 40), "winter": (120, 150, 200)}[se]
+    lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(lay)
+    r = 260 * max(p, 0.01)
+    d.ellipse((520 - r, 500 - r, 520 + r, 500 + r), fill=col + (255,), outline=(255, 255, 255, 255), width=10)
+    if p > 0.2:
+        text_c(d, (520, 490), S["name"], font(F_MIN, int(300 * p)), (255, 255, 255, 255))
+    a1 = ease_out((t - 0.5) / 0.5)
+    text_c(d, (1250 + 60 * (1 - a1), 330), f"{S['name']}の章", font(F_MIN, 120), (70, 45, 30, int(255 * a1)))
+    a2 = ease_out((t - 0.9) / 0.5)
+    text_c(d, (1250, 470), area, font(F_MARU_B, 56), (110, 80, 50, int(255 * a2)))
+    text_c(d, (1250, 560), f"第{kansuji(a)}番 〜 第{kansuji(b)}番", font(F_MARU, 44), (110, 80, 50, int(255 * a2)))
+    world.alpha_composite(lay)
+    hn, hc, n, c = duo(world, t, cx=1300, ground=990, scale=0.62, enter="right", action="jump")
+    return world
 
 
 # ---------------------------------------------------------------- scenes
@@ -521,48 +1175,6 @@ def scene_map(t, dur):
     return base
 
 
-SCENE_T = 3.6
-
-
-def scene_temple(i, t, dur):
-    num, name, yomi, loc, honzon, msg, lat, lon, kind = TEMPLES[i]
-    base = temple_bg(i).copy()
-    particles(base, i, t + i * 3)
-    # キャラクター
-    walk = clamp01(t / 1.1)
-    hop = clamp01((t - 2.0) / 0.45) if num == 33 or num % 5 == 0 else 0
-    nx, cx2, n, c = draw_duo(base, 1080, 975, t, walk_in=walk, scale=0.85, hop=hop if hop < 1 else 0)
-    # テキストパネル
-    a = ease_out((t - 0.15) / 0.5)
-    lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    d = ImageDraw.Draw(lay)
-    px = 70 - 60 * (1 - a)
-    d.rounded_rectangle((px, 70, px + 680, 600), radius=36, fill=(255, 250, 238, int(232 * a)),
-                        outline=(160, 110, 70, int(255 * a)), width=4)
-    al = int(255 * a)
-    d.rounded_rectangle((px + 40, 105, px + 300, 185), radius=20, fill=(180, 45, 35, al))
-    text_c(d, (px + 170, 145), f"第{kansuji(num)}番", font(F_MIN, 52), (255, 255, 255, al))
-    text_c(d, (px + 330, 145), SEASONS[season_of(i)]["name"], font(F_MIN, 40), (160, 110, 70, al), "lm")
-    nf = font(F_MIN, 96 if len(name) <= 4 else (78 if len(name) <= 6 else 64))
-    text_c(d, (px + 40, 280), name, nf, (60, 40, 30, al), "lm")
-    text_c(d, (px + 44, 360), yomi, font(F_MARU, 34), (150, 110, 80, al), "lm")
-    d.line([(px + 40, 405), (px + 640, 405)], fill=(200, 170, 130, al), width=3)
-    text_c(d, (px + 40, 455), "所在地", font(F_MARU_B, 30), (180, 45, 35, al), "lm")
-    text_c(d, (px + 170, 455), loc, font(F_MARU, 36), (70, 50, 35, al), "lm")
-    text_c(d, (px + 40, 530), "ご本尊", font(F_MARU_B, 30), (180, 45, 35, al), "lm")
-    text_c(d, (px + 170, 530), honzon, font(F_MARU, 40), (70, 50, 35, al), "lm")
-    base.alpha_composite(lay)
-    # 吹き出し
-    if t > 1.2:
-        bubble(base, nx + n.width * 0.4, 975 - n.height - 20, msg, font(F_MARU_B, 38), (t - 1.2) / 0.35)
-    if t > 1.9 and num % 3 == 1:
-        bubble(base, cx2 + c.width * 0.6, 975 - c.height - 10, "ワン！", font(F_MARU_B, 34), (t - 1.9) / 0.35)
-    # 地図と御朱印
-    draw_map(base, 1630, 70, 230, 236, num, t_pulse=t, bg_alpha=210)
-    stamp_strip(base, num if t > 2.0 else num - 1, current=num, t=t)
-    return base
-
-
 def scene_stamps(t, dur):
     base = vgrad(W, H, (250, 240, 220), (240, 225, 200))
     d = ImageDraw.Draw(base)
@@ -605,47 +1217,107 @@ def scene_ending(t, dur):
     return base
 
 
+
+
 # ---------------------------------------------------------------- timeline
+def S_(name, dur, fn, trans="fade", events=()):
+    return dict(name=name, dur=dur, fn=fn, trans=trans, events=list(events))
+
+
+def temple_scene(i):
+    num = i + 1
+    if num in STAIRS:
+        d = 5.4
+        return S_(f"t{num}", d, lambda t, dd, i=i: scene_stairs(i, t, dd), "wipe", [(d - 1.2, "rin")])
+    if num == 14:
+        d = 5.2
+        return S_("t14", d, lambda t, dd, i=i: scene_bell(i, t, dd), "fade", [(1.6, "gong"), (d - 1.2, "rin")])
+    if num == 16:
+        d = 5.0
+        return S_("t16", d, lambda t, dd, i=i: scene_stage(i, t, dd), "wipe", [(d - 1.3, "rin")])
+    if num == 28:
+        d = 5.2
+        return S_("t28", d, lambda t, dd, i=i: scene_matanozoki(i, t, dd), "fade", [(2.0, "whoosh"), (d - 1.3, "rin")])
+    if num == 30:
+        d = 5.0
+        return S_("t30", d, lambda t, dd, i=i: scene_boat(i, t, dd), "wipe", [(d - 1.2, "rin")])
+    if num == 33:
+        d = 5.6
+        return S_("t33", d, lambda t, dd, i=i: scene_finale(i, t, dd), "fade", [(2.1, "rin"), (2.4, "fanfare")])
+    d = STYLE.get(num, {}).get("dur", 3.6)
+    return S_(f"t{num}", d, lambda t, dd, i=i: scene_std(i, t, dd), "fade", [(d - 1.3, "rin")])
+
+
 def build_timeline():
-    tl = [("opening", 6.0, scene_opening), ("intro", 5.0, scene_intro), ("map", 5.0, scene_map)]
-    for i in range(33):
-        tl.append((f"t{i + 1}", SCENE_T, (lambda i: lambda t, d: scene_temple(i, t, d))(i)))
-    tl.append(("stamps", 5.5, scene_stamps))
-    tl.append(("ending", 6.5, scene_ending))
+    tl = [S_("opening", 6.0, scene_opening), S_("intro", 5.0, scene_intro), S_("map", 5.0, scene_map)]
+    for k, (se, a, b, area) in enumerate(CHAPTERS):
+        tl.append(S_(f"chap_{se}", 3.2, lambda t, dd, k=k: scene_chapter(k, t, dd), "iris", [(0.15, "taiko"), (0.5, "taiko")]))
+        n = a
+        while n <= b:
+            if n == MONTAGE[0] + 1:
+                tl.append(S_("montage", 5.0, scene_montage, "wipe", [(0.9, "rin"), (2.0, "rin"), (3.1, "rin")]))
+                n += len(MONTAGE)
+                continue
+            tl.append(temple_scene(n - 1))
+            n += 1
+    tl.append(S_("stamps", 5.5, scene_stamps, "iris"))
+    tl.append(S_("ending", 6.5, scene_ending))
     return tl
 
 
 TIMELINE = build_timeline()
-XF = 0.4  # クロスフェード秒数
+XF = 0.45
 STARTS = []
 _acc = 0.0
-for _n, _d, _f in TIMELINE:
+for _s in TIMELINE:
     STARTS.append(_acc)
-    _acc += _d - XF
+    _acc += _s["dur"] - XF
 TOTAL = _acc + XF
+
+_YY, _XX = np.mgrid[0:H, 0:W]
+_RR = np.hypot(_XX - W / 2, _YY - H / 2)
+
+
+def trans_mask(kind, p):
+    if kind == "iris":
+        r = ease_out(p) * (math.hypot(W, H) / 2 + 40)
+        m = np.clip((r - _RR) / 30 + 0.5, 0, 1)
+    else:  # wipe（左から右へ）
+        edge = ease_out(p) * (W + 300) - 150
+        m = np.clip((edge - _XX) / 150 + 0.5, 0, 1)
+    return Image.fromarray((m * 255).astype(np.uint8), "L")
 
 
 def render_frame(fi):
     t = fi / FPS
     idx = max(k for k, s in enumerate(STARTS) if s <= t)
-    name, dur, fn = TIMELINE[idx]
+    sc = TIMELINE[idx]
     lt = t - STARTS[idx]
-    im = fn(lt, dur).convert("RGB")
+    im = sc["fn"](lt, sc["dur"]).convert("RGB")
     if idx > 0 and lt < XF:
-        pn, pd, pf = TIMELINE[idx - 1]
-        prev = pf(pd - XF + lt, pd).convert("RGB")
-        im = Image.blend(prev, im, lt / XF)
+        pv = TIMELINE[idx - 1]
+        prev = pv["fn"](pv["dur"] - XF + lt, pv["dur"]).convert("RGB")
+        p = lt / XF
+        if sc["trans"] == "fade":
+            im = Image.blend(prev, im, p)
+        else:
+            im = Image.composite(im, prev, trans_mask(sc["trans"], p))
     return im.tobytes()
 
 
 # ---------------------------------------------------------------- music
-def synth_music(path, total, temple_hits):
+def synth_music(path, total, events, sections):
+    """events: [(秒, 種類)], sections: [(開始秒, 移調, テンポ倍率)]"""
     sr = 44100
-    n = int(total * sr) + sr
+    n = int(total * sr) + sr * 4
     out = np.zeros(n, np.float32)
     rng = np.random.default_rng(1)
+    cache = {}
 
     def pluck(freq, dur, amp):
+        key = (round(freq, 2), dur, amp)
+        if key in cache:
+            return cache[key]
         m = int(sr * dur)
         p = max(2, int(sr / freq))
         buf = rng.uniform(-1, 1, p).astype(np.float32)
@@ -653,47 +1325,77 @@ def synth_music(path, total, temple_hits):
         for k in range(m):
             y[k] = buf[k % p]
             buf[k % p] = 0.5 * (buf[k % p] + buf[(k + 1) % p]) * 0.996
-        return y * amp
+        cache[key] = y * amp
+        return cache[key]
 
-    def bell(freq, dur, amp):
+    def bell(freq, dur, amp, decay=1.0):
         tt = np.arange(int(sr * dur)) / sr
-        y = sum(a * np.sin(2 * np.pi * freq * r * tt) * np.exp(-tt * dc)
+        y = sum(a * np.sin(2 * np.pi * freq * r * tt) * np.exp(-tt * dc * decay)
                 for r, a, dc in ((1, 1, 1.2), (2.76, 0.5, 2.5), (5.4, 0.25, 4), (1.003, 0.6, 1.0)))
         return (y * amp).astype(np.float32)
+
+    def taiko():
+        tt = np.arange(int(sr * 0.8)) / sr
+        f = 70 * np.exp(-tt * 3) + 45
+        y = np.sin(2 * np.pi * np.cumsum(f) / sr) * np.exp(-tt * 6)
+        y += rng.normal(0, 1, len(tt)) * np.exp(-tt * 40) * 0.3
+        return (y * 0.9).astype(np.float32)
+
+    def whoosh():
+        tt = np.arange(int(sr * 0.7)) / sr
+        y = rng.normal(0, 1, len(tt)) * np.sin(np.pi * tt / 0.7) ** 2
+        k = np.ones(40) / 40
+        return (np.convolve(y, k, "same") * 0.6).astype(np.float32)
 
     def add(sig, t0):
         i0 = int(t0 * sr)
         i1 = min(n, i0 + len(sig))
-        out[i0:i1] += sig[: i1 - i0]
+        if i0 < n:
+            out[i0:i1] += sig[: i1 - i0]
 
-    # 陽音階 (D E G A B) のゆったりした琴風メロディ
-    base = 293.66
-    scale = [0, 2, 5, 7, 9, 12, 14, 17, 19, 21]
-    notes = {s: base * 2 ** (s / 12) for s in scale}
-    phrase = [5, 7, 9, 7, 5, 2, 0, 2, 5, 7, 12, 9, 7, 5, 7, None,
-              9, 12, 14, 12, 9, 7, 5, 7, 9, 7, 5, 2, 0, 2, 0, None]
-    beat = 60 / 96
-    cache = {}
-    t = 0.0
-    k = 0
+    base = 293.66  # D
+    phrases = [
+        [5, 7, 9, 7, 5, 2, 0, 2, 5, 7, 12, 9, 7, 5, 7, None],
+        [9, 12, 14, 12, 9, 7, 5, 7, 9, 7, 5, 2, 0, 2, 0, None],
+        [12, 14, 12, 9, 7, 9, 12, None, 14, 12, 9, 7, 5, 7, 5, None],
+        [0, 2, 5, 7, 9, 7, 5, 2, 5, 7, 9, 12, 9, 7, 5, None],
+    ]
+
+    def section_at(t):
+        cur = sections[0]
+        for s in sections:
+            if s[0] <= t:
+                cur = s
+        return cur
+
+    t, k = 0.0, 0
     while t < total - 2:
-        s = phrase[k % len(phrase)]
+        _, tr, tempo = section_at(t)
+        beat = 60 / (96 * tempo)
+        ph = phrases[(k // 16) % len(phrases)]
+        s = ph[k % 16]
         if s is not None:
-            if s not in cache:
-                cache[s] = pluck(notes[s], 1.6, 0.22)
-            add(cache[s], t)
-        if k % 4 == 0:  # 低音
+            add(pluck(base * 2 ** ((s + tr) / 12), 1.6, 0.22), t)
+            if tempo > 1.05 and k % 2 == 0:  # 夏はきらきら高音を重ねる
+                add(pluck(base * 2 ** ((s + tr + 12) / 12), 0.8, 0.07), t)
+        if k % 4 == 0:
             root = [0, -5, -7, -5][(k // 16) % 4]
-            key = ("b", root)
-            if key not in cache:
-                cache[key] = pluck(base / 2 * 2 ** (root / 12), 2.4, 0.18)
-            add(cache[key], t)
+            add(pluck(base / 2 * 2 ** ((root + tr) / 12), 2.4, 0.18), t)
         t += beat / 2 if k % 8 in (2, 3) else beat
         k += 1
-    rin = bell(880, 3.5, 0.18)
-    for th in temple_hits:
-        add(rin, th)
-    # フェード
+    rin, gong, tk, wh = bell(880, 3.5, 0.18), bell(196, 6, 0.5, 0.35), taiko(), whoosh()
+    for te, kind in events:
+        if kind == "rin":
+            add(rin, te)
+        elif kind == "gong":
+            add(gong, te)
+        elif kind == "taiko":
+            add(tk, te)
+        elif kind == "whoosh":
+            add(wh, te)
+        elif kind == "fanfare":
+            for j, s in enumerate([0, 5, 7, 12, 14, 19, 24]):
+                add(pluck(base * 2 ** (s / 12), 1.8, 0.28), te + j * 0.09)
     env = np.ones(n, np.float32)
     fi, fo = int(1.5 * sr), int(3 * sr)
     env[:fi] = np.linspace(0, 1, fi)
@@ -701,30 +1403,37 @@ def synth_music(path, total, temple_hits):
     env[end - fo:end] = np.linspace(1, 0, fo)
     env[end:] = 0
     out *= env
-    out /= max(1e-6, np.abs(out).max()) / 0.8
+    out /= max(1e-6, np.abs(out).max()) / 0.85
     st = np.stack([out, np.roll(out, 300) * 0.9], 1)
-    pcm = (st * 32767).astype(np.int16)
     with wave.open(path, "wb") as w:
         w.setnchannels(2)
         w.setsampwidth(2)
         w.setframerate(sr)
-        w.writeframes(pcm.tobytes())
+        w.writeframes((st * 32767).astype(np.int16).tobytes())
 
 
 def main():
     os.makedirs(OUT, exist_ok=True)
-    hits = [STARTS[k] + 2.0 for k, (nm, _, _) in enumerate(TIMELINE) if nm.startswith("t")]
+    events, sections = [], [(0, 0, 1.0)]
+    tune = {"chap_spring": (0, 1.0), "chap_summer": (2, 1.12), "chap_autumn": (-2, 0.95), "chap_winter": (-4, 0.88),
+            "stamps": (0, 1.05)}
+    for st, sc in zip(STARTS, TIMELINE):
+        events += [(st + te, kd) for te, kd in sc["events"]]
+        if sc["name"] in tune:
+            sections.append((st, *tune[sc["name"]]))
     wav = os.path.join(OUT, "bgm.wav")
-    synth_music(wav, TOTAL, hits)
-    frames = range(int(TOTAL * FPS))
+    synth_music(wav, TOTAL, events, sections)
+    names = [s["name"] for s in TIMELINE]
     if PREVIEW:
-        for nm, sec in (("opening", 4.5), ("intro", 9), ("map", 14), ("t1", STARTS[3] + 2.6), ("t16", STARTS[18] + 2.6),
-                        ("t30", STARTS[32] + 2.6), ("t33", STARTS[35] + 2.6), ("stamps", STARTS[36] + 4.5),
-                        ("ending", STARTS[37] + 3)):
+        want = sys.argv[sys.argv.index("--preview") + 1:] or names
+        for nm in want:
+            k = names.index(nm)
+            sec = STARTS[k] + TIMELINE[k]["dur"] * 0.62
             Image.frombytes("RGB", (W, H), render_frame(int(sec * FPS))).save(os.path.join(OUT, f"preview_{nm}.jpg"), quality=85)
-        print("preview done, total sec", TOTAL)
+        print("preview done, total sec", round(TOTAL, 1), "scenes", len(TIMELINE))
         return
     mp4 = os.path.join(OUT, "saigoku_nobu_cream.mp4")
+    frames = range(int(TOTAL * FPS))
     ff = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
                            "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", "-i", wav,
                            "-c:v", "libx264", "-preset", "medium", "-crf", "21", "-pix_fmt", "yuv420p",
@@ -733,7 +1442,7 @@ def main():
     with Pool(os.cpu_count()) as pool:
         for k, b in enumerate(pool.imap(render_frame, frames, chunksize=8)):
             ff.stdin.write(b)
-            if k % 300 == 0:
+            if k % 600 == 0:
                 print(f"{k}/{len(frames)}", flush=True)
     ff.stdin.close()
     ff.wait()
