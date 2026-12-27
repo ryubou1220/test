@@ -91,53 +91,108 @@ PALETTES = [
 ]
 STICK_COLS = [lin(c) for c in [(255, 60, 160), (60, 180, 255), (255, 220, 60), (160, 80, 255), (80, 255, 170), (255, 255, 255)]]
 
-# character (body + detachable lower mic stand)
+# character: body / rigid mic stand (rod + tripod) / hands on top
 src_full = np.asarray(Image.open(SRC).convert('RGBA')).astype(np.float32) / 255
 Hs, Ws = src_full.shape[:2]
-P0, P1 = np.array([548., 783.]), np.array([703., 985.])
 yy0, xx0 = np.mgrid[0:Hs, 0:Ws].astype(np.float32)
-d = P1 - P0; tt_ = np.clip(((xx0 - P0[0]) * d[0] + (yy0 - P0[1]) * d[1]) / (d @ d), 0, 1)
-dist = np.hypot(xx0 - (P0[0] + tt_ * d[0]), yy0 - (P0[1] + tt_ * d[1]))
-smask = (dist < 17) & (yy0 > P0[1] - 2)
-smask |= (xx0 >= 651) & (xx0 <= 826) & (yy0 >= 930) & (yy0 <= 1095)
+def seg_dist(p, q):
+    p = np.array(p, np.float32); q = np.array(q, np.float32); d = q - p
+    t = np.clip(((xx0 - p[0]) * d[0] + (yy0 - p[1]) * d[1]) / (d @ d), 0, 1)
+    return np.hypot(xx0 - (p[0] + t * d[0]), yy0 - (p[1] + t * d[1]))
+ROD_A, ROD_B = (300., 492.), (702., 983.)      # shaft top (at clip) and tripod hub
+PIV_SRC = (321., 518.)                           # inside the upper fist
+r_, g_, b_ = src_full[..., 0], src_full[..., 1], src_full[..., 2]
+lum = src_full[..., :3].mean(2)
+skin = (r_ > 0.72) & (r_ - b_ > 0.12) & (g_ > 0.5) & (r_ >= g_) & (src_full[..., 3] > 0.5)
+def hand_mask(x0, y0, x1, y1):
+    box = (xx0 >= x0) & (xx0 <= x1) & (yy0 >= y0) & (yy0 <= y1)
+    sk = (skin & box).astype(np.uint8)
+    sk = cv2.morphologyEx(sk, cv2.MORPH_CLOSE, np.ones((7, 7), np.uint8))
+    near = cv2.dilate(sk, np.ones((7, 7), np.uint8)).astype(bool)
+    return (sk.astype(bool) | (near & (lum < 0.45))) & box
+HANDS = hand_mask(268, 478, 362, 612) | hand_mask(468, 703, 572, 808)
+sd = seg_dist(ROD_A, ROD_B)
+shaft = (sd < 15.5) & ~HANDS
+trip = (xx0 >= 651) & (xx0 <= 826) & (yy0 >= 930) & (yy0 <= 1095)
 for foot in ((648, 1080), (792, 1072), (812, 1002)):
-    fd_ = np.array(foot, np.float32) - P1
-    t2 = np.clip(((xx0 - P1[0]) * fd_[0] + (yy0 - P1[1]) * fd_[1]) / (fd_ @ fd_), 0, 1)
-    smask |= np.hypot(xx0 - (P1[0] + t2 * fd_[0]), yy0 - (P1[1] + t2 * fd_[1])) < 13
-smask &= src_full[..., 3] > 0.02
-# which masked pixels lie over the leg -> need inpainting
-nrm = np.array([-d[1], d[0]]) / np.linalg.norm(d)
+    trip |= seg_dist(ROD_B, foot) < 13
+trip &= (src_full[..., 3] > 0.02) & ~(sd < 9)
+remove = (shaft | trip) & (src_full[..., 3] > 0.02)
+d_ = np.array(ROD_B) - np.array(ROD_A); nrm = np.array([-d_[1], d_[0]]) / np.linalg.norm(d_)
 def alpha_at(ox, oy):
     xi = np.clip((xx0 + ox).astype(int), 0, Ws - 1); yi = np.clip((yy0 + oy).astype(int), 0, Hs - 1)
     return src_full[yi, xi, 3]
-inside = smask & (dist < 17) & (yy0 < 900) & (alpha_at(*(nrm * 20)) > 0.5) & (alpha_at(*(-nrm * 20)) > 0.5)
+inside = shaft & (yy0 < 900) & (alpha_at(*(nrm * 22)) > 0.5) & (alpha_at(*(-nrm * 22)) > 0.5)
 body = src_full.copy()
-rgb8 = (body[..., :3] * 255).astype(np.uint8)
-inp = cv2.inpaint(rgb8, (cv2.dilate(smask.astype(np.uint8), np.ones((3, 3))) * 255), 6, cv2.INPAINT_TELEA)
-body[..., :3] = np.where(smask[..., None], inp.astype(np.float32) / 255, body[..., :3])
-body[..., 3] = np.where(smask & ~inside, 0, body[..., 3])
-stand = src_full * smask[..., None]
+inp = cv2.inpaint((body[..., :3] * 255).astype(np.uint8),
+                  cv2.dilate(remove.astype(np.uint8), np.ones((5, 5), np.uint8)) * 255, 9, cv2.INPAINT_TELEA)
+body[..., :3] = np.where(remove[..., None], inp.astype(np.float32) / 255, body[..., :3])
+body[..., 3] = np.where(remove & ~inside, 0, body[..., 3])
+# over the clothes: interpolate across the removed band from the cloth on both sides
+sgn = (xx0 - ROD_A[0]) * nrm[0] + (yy0 - ROD_A[1]) * nrm[1]
+def samp(off):
+    xi = np.clip(np.round(xx0 + nrm[0] * (off - sgn)).astype(int), 0, Ws - 1)
+    yi = np.clip(np.round(yy0 + nrm[1] * (off - sgn)).astype(int), 0, Hs - 1)
+    return src_full[yi, xi, :3]
+w_ = ((sgn + 27) / 54).clip(0, 1)[..., None]
+fillc = samp(-27) * (1 - w_) + samp(27) * w_
+fillc = cv2.GaussianBlur(fillc, (0, 0), 1.2)
+band = (sd < 22) & (yy0 < 900) & ~HANDS & (alpha_at(*(nrm * 30)) > 0.5) & (alpha_at(*(-nrm * 30)) > 0.5)
+body[..., :3] = np.where(band[..., None], fillc, body[..., :3])
+body[..., 3] = np.where(band, 1.0, body[..., 3])
+tripod = src_full * trip[..., None]
+hands = src_full * HANDS[..., None]
 bb = Image.fromarray((src_full * 255).astype(np.uint8)).getbbox()
 CHH = 600
 SC = CHH / (bb[3] - bb[1])
 cw = int((bb[2] - bb[0]) * SC)
 M = 170
-def prep(arr):
-    c = arr[bb[1]:bb[3], bb[0]:bb[2]]
+def prep(arr, premult=False):
+    c = arr[bb[1]:bb[3], bb[0]:bb[2]].copy()
+    if premult:
+        c[..., :3] *= c[..., 3:4]
     c = cv2.resize(c, (cw, CHH), interpolation=cv2.INTER_AREA)
     out = np.zeros((CHH + 2 * M, cw + 2 * M, 4), np.float32)
     out[M:M + CHH, M:M + cw] = c
     return out
+def to_pad(pt):
+    return ((pt[0] - bb[0]) * SC + M, (pt[1] - bb[1]) * SC + M)
 CH_RGBA = prep(body)
-STAND = prep(stand)
-STAND[..., :3] *= STAND[..., 3:4]
-PIVOT = ((P0[0] - bb[0]) * SC + M, (P0[1] - 6 - bb[1]) * SC + M)
+TRIPOD = prep(tripod, True)
+HANDS_L = prep(hands, True)
+PIVOT = to_pad(PIV_SRC)
+RA, RB = np.array(to_pad(ROD_A)), np.array(to_pad(ROD_B))
+ROD_W = 15.5 * SC
+def rod_layer(angle):
+    """straight chrome rod (premultiplied RGBA) rotated rigidly about PIVOT, plus the tripod."""
+    Mr = cv2.getRotationMatrix2D(PIVOT, angle, 1.0)
+    A = Mr @ np.array([RA[0], RA[1], 1.0]); B = Mr @ np.array([RB[0], RB[1], 1.0])
+    lay = np.zeros((PH, PW, 4), np.float32)
+    d = B - A; ln = np.linalg.norm(d); u = d / ln; n = np.array([-u[1], u[0]])
+    sh = 16  # fixed-point subpixel
+    def P(p): return (int(round(p[0] * (1 << 4))), int(round(p[1] * (1 << 4))))
+    cv2.line(lay, P(A), P(B), (0.10, 0.10, 0.12, 1.0), int(round(ROD_W + 1.5)), cv2.LINE_AA, 4)
+    cv2.line(lay, P(A), P(B), (0.62, 0.64, 0.70, 1.0), int(round(ROD_W - 1.5)), cv2.LINE_AA, 4)
+    cv2.line(lay, P(A + n * ROD_W * 0.18), P(B + n * ROD_W * 0.18), (0.93, 0.94, 0.97, 1.0), max(1, int(ROD_W * 0.3)), cv2.LINE_AA, 4)
+    cv2.line(lay, P(A - n * ROD_W * 0.33), P(B - n * ROD_W * 0.33), (0.42, 0.44, 0.50, 1.0), 1, cv2.LINE_AA, 4)
+    # spiral mic cable wrapped around the rod
+    step = 9.0
+    k = 0.0
+    while k < ln - 4:
+        p0 = A + u * k + n * ROD_W * 0.42; p1 = A + u * (k + 5) - n * ROD_W * 0.42
+        cv2.line(lay, P(p0), P(p1), (0.28, 0.29, 0.33, 1.0), 1, cv2.LINE_AA, 4)
+        k += step
+    tri = cv2.warpAffine(TRIPOD, Mr, (PW, PH), flags=cv2.INTER_LINEAR)
+    lay[..., :3] = lay[..., :3] * (1 - tri[..., 3:4]) + tri[..., :3]
+    lay[..., 3:4] = lay[..., 3:4] + tri[..., 3:4] * (1 - lay[..., 3:4])
+    return lay
 a = CH_RGBA[..., 3]
 rimL = np.clip(a - np.roll(a, 12, axis=1), 0, 1)
 rimR = np.clip(a - np.roll(a, -12, axis=1), 0, 1)
 rimT = np.clip(a - np.roll(a, 10, axis=0), 0, 1)
 CH_RIM = cv2.GaussianBlur(np.dstack([rimL, rimR, rimT]), (0, 0), 2.5) * a[..., None]
 PH, PW = CH_RGBA.shape[:2]
+ROD_REST = rod_layer(0.0)
 FEET_PAD = (PW / 2, M + CHH - 8)
 
 # background
@@ -364,23 +419,25 @@ def render(f):
     swing = 0.0
     if active and (bi // 4) % 4 == 0 and bi % 4 < 2 and bi >= 16:
         u = (bi % 4 + ph) / 2
-        swing = math.sin(math.pi * u) ** 1.5 * (105 if en > 0.85 else 65)
+        swing = math.sin(math.pi * u) ** 1.5 * (62 if en > 0.85 else 45)
     elif tt > MUSIC_END - 2 * BEAT and tt < MUSIC_END + 1.2:
         u = min(1, (tt - (MUSIC_END - 2 * BEAT)) / (2 * BEAT + 1.2))
-        swing = math.sin(math.pi * u) * 125
+        swing = math.sin(math.pi * u) * 66
     sway -= swing * 0.06
     body_l = CH_RGBA.copy()
     if swing > 0.5:
-        acc = np.zeros_like(STAND)
-        for k_, w_ in ((0, 0.55), (6, 0.27), (12, 0.18)):
-            Ms = cv2.getRotationMatrix2D(PIVOT, max(0, swing - k_ * (1 if 0.1 < u < 0.9 else 0)), 1.0)
-            acc += cv2.warpAffine(STAND, Ms, (PW, PH), flags=cv2.INTER_LINEAR) * w_
-        st_rgba = acc
+        st_rgba = np.zeros((PH, PW, 4), np.float32)
+        moving = 0.1 < u < 0.9
+        for k_, w_ in ((0, 0.6), (5, 0.25), (10, 0.15)):
+            st_rgba += rod_layer(max(0, swing - (k_ if moving else 0))) * w_
     else:
-        st_rgba = STAND
+        st_rgba = ROD_REST
     sa = st_rgba[..., 3:4]
     body_l[..., :3] = body_l[..., :3] * (1 - sa) + st_rgba[..., :3]
     body_l[..., 3:4] = body_l[..., 3:4] + sa * (1 - body_l[..., 3:4])
+    ha = HANDS_L[..., 3:4]
+    body_l[..., :3] = body_l[..., :3] * (1 - ha) + HANDS_L[..., :3]
+    body_l[..., 3:4] = body_l[..., 3:4] + ha * (1 - body_l[..., 3:4])
     Mx = cv2.getRotationMatrix2D(FEET_PAD, sway, 1.0)
     rgba = cv2.warpAffine(body_l, Mx, (PW, PH), flags=cv2.INTER_LINEAR)
     rim = cv2.warpAffine(CH_RIM, Mx, (PW, PH), flags=cv2.INTER_LINEAR)
