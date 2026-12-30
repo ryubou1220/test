@@ -169,6 +169,7 @@ def main():
     ap.add_argument("--recordings", default=str(ROOT / "recordings"))
     ap.add_argument("--missing", choices=["skip", "tts"], default="skip",
                     help="録音がない番号を飛ばす(skip)か、合成音声で仮に埋める(tts)")
+    ap.add_argument("--upto", type=int, default=99, help="この番号までで止める（途中までの動画用）")
     ap.add_argument("--out", default=str(ROOT / "ryubou_video2.mp4"))
     args = ap.parse_args()
 
@@ -186,6 +187,8 @@ def main():
     for ch in chapters:
         chapter_started = False
         for p in ch["parts"]:
+            if int(p["num"]) > args.upto:
+                continue
             src = find_recording(rec_dir, p["num"]) if rec_dir.exists() else None
             wav = work / "audio" / f"{p['num']}.wav"
             if src:
